@@ -58,13 +58,13 @@ RENDERS_STIJL2 = {
         "detail van de dambordvloer, het zwarte meubel en de douchewand met roeden."),
     "terrazzo-badkamer": _r(
         "b4-terrazzo-badkamer-1",
-        "Illustratie van een terrazzo badkamer met een vloer en douchewand in warme terrazzo met terracotta en "
-        "grijze korrels, zachte terracotta verf, een eiken meubel met terracotta kom en messing kranen",
+        "Illustratie van een terrazzo badkamer met een vloer in warme terrazzo met terracotta en grijze korrels, "
+        "warmgrijze wanden van microcement, een eiken meubel met terracotta kom en messing kranen",
         "terrazzo badkamer met warme korrels, terracotta accenten en messing."),
     "terrazzo-badkamer-2": _r(
         "b4-terrazzo-badkamer-2",
         "Detail van een eiken wastafelmeubel met een blad van terrazzo, een ronde terracotta opzetkom, een "
-        "messing wandkraan en een ronde spiegel tegen terrazzo en terracotta verf",
+        "messing wandkraan en een ronde spiegel tegen een warmgrijze wand van microcement",
         "detail van het terrazzo blad met terracotta kom en messing kraan."),
     "wellness-badkamer": _r(
         "b4-wellness-badkamer-1",

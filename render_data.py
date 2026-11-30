@@ -38,7 +38,7 @@ RENDERS = {
     },
     "inloopdouche-plaatsen": {
         "naam": "bd-inloopdouche-plaatsen",
-        "alt": "Inloopdouche met glazen wand, douchegoot langs de wand, regendouche en marmerlook wandtegels",
+        "alt": "Inloopdouche met glazen wand, douchegoot langs de wand, regendouche en lichte betonlook wandtegels",
         "w": 1600,
         "h": 1067,
         "bijschrift": BIJSCHRIFT,

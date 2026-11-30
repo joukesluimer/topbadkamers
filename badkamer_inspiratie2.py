@@ -272,7 +272,7 @@ STIJLEN = [
         h1="Terrazzo badkamer: speels, warm en sterk",
         seo="Terrazzo badkamer: tegels, kleuren en tips",
         description="Een terrazzo badkamer is speels en warm: een vloer met gekleurde korrels, terracotta tinten en messing. Met materialen, kleuren, kosten, onderhoud en valkuilen.",
-        intro="Terrazzo is steenslag in een bindmiddel, geslepen tot een glad vlak vol gekleurde korrels. Het geeft een badkamer meteen een vrolijke, warme uitstraling. In de illustratie zie je terrazzotegels met terracotta en grijze korrels op de vloer en in de douche, zachte terracotta verf en een eiken meubel met een terracotta kom.",
+        intro="Terrazzo is steenslag in een bindmiddel, geslepen tot een glad vlak vol gekleurde korrels. Het geeft een badkamer meteen een vrolijke, warme uitstraling. In de illustratie zie je een terrazzovloer met terracotta en grijze korrels, een terrazzo wastafelblad, warmgrijze wanden van microcement en een eiken meubel met een terracotta kom.",
         sfeer="Terrazzo komt uit Italië en lag vroeger in trappenhuizen en hallen. Nu is het terug in kleuren van zand, roze, terracotta en groen. Het werkt het mooist als je de korrels terug laat komen in de rest van de badkamer: een kom in terracotta, verf in een zachte aardetint en messing kranen. Zo wordt het een geheel in plaats van een losse tegel.",
         kenmerken=[
             "Een vloer of wand in terrazzo met korrels in twee tot vijf kleuren.",

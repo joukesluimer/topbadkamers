@@ -446,7 +446,7 @@ def waarom_blok():
   </div>
   <div class="grid g4">{cards}</div>
   {feiten_blok([
-      ("€0", "betaal je voor een aanvraag; de specialisten betalen ons"),
+      ("€0", "betaal je voor een aanvraag en het vergelijken"),
       ("3", "specialisten maximaal krijgen je aanvraag"),
       ("4", "korte vragen, en je aanvraag staat"),
       (str(len(PLAATSEN)), "plaatsen in ons werkgebied"),

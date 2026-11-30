@@ -55,7 +55,7 @@ def build(write):
   <p>Onder de uitslag staat een apart blok voor een tegenofferte. Kies je daarvoor, dan zie je eerst welke posten we zouden doorsturen, zonder je naam, adres, telefoonnummer en de naam van je huidige aanbieder. Die tekst kun je zelf aanpassen. Pas als je het aanvraagformulier verstuurt, gaat je aanvraag naar maximaal drie specialisten. Voor die aanvraag krijgen wij dan een vergoeding van de specialist.</p>
 
   <h2>Wie zijn wij</h2>
-  <p>{naam} is gevestigd in {SITE['adres']} en ingeschreven bij de KvK onder nummer {SITE['kvk']}. Vragen over hoe wij werken? Mail naar <a href="mailto:{SITE['email']}">{SITE['email']}</a>. Ben je zelf badkamerspecialist? Lees dan <a href="/voor-badkamerspecialisten/">hoe aansluiten werkt</a>.</p>
+  <p>{naam} is gevestigd in {SITE['adres']} en ingeschreven bij de KvK onder nummer {SITE['kvk']}. Vragen over hoe wij werken? Mail naar <a href="mailto:{SITE['email']}">{SITE['email']}</a>. Ben je zelf badkamerspecialist? Lees dan <a href="/voor-badkamerspecialisten/">hoe aansluiten werkt</a>. Waarom we dit doen, lees je in <a href="/over-ons/#visie">onze visie</a>.</p>
 </div></section>"""
 
     faqs = [

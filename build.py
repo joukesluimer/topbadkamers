@@ -81,6 +81,7 @@ import beleving
 import beleving2
 from badkamer_voorna import voorna_slider, VOORNA_CSS, VOORNA_JS
 from render_voorna_data import PAAR_BY_SLUG
+from badkamer_visie import visie_home, visie_overons
 
 
 def build_home():
@@ -130,8 +131,8 @@ def build_home():
         <li><strong>Stel de juiste vragen.</strong> Je krijgt een lijst met wat ontbreekt en wat te vaag is, en een mailtje voor je aanbieder.</li>
         <li><strong>Wil je een tegenofferte?</strong> Kies zelf of je de specificatie, zonder je naam en die van je aanbieder, meeneemt in een aanvraag bij maximaal drie specialisten.</li>
       </ol>
-      <p><a class="btn btn-primary btn-lg" href="/tools/offertechecker/">Check je offerte</a> <a class="btn btn-ghost" href="/hoe-verdienen-wij-geld/">Hoe verdienen wij geld?</a></p>
-      <p style="font-size:.9rem;color:#5b6d71">Wij verkopen geen sanitair en verwijzen niet naar winkels. De check is gratis; een specialist betaalt ons alleen als je via ons een offerte aanvraagt.</p>
+      <p><a class="btn btn-primary btn-lg" href="/tools/offertechecker/">Check je offerte</a></p>
+      <p style="font-size:.9rem;color:#5b6d71">De check is gratis voor jou. Wij verkopen geen sanitair en verwijzen niet naar winkels.</p>
     </div>
     <div>{beleving.hero_visual()}</div>
   </div>
@@ -234,9 +235,7 @@ def build_home():
         ("Kan ik een badkamerofferte die ik al heb laten checken?",
          "Ja. Upload de pdf of plak de tekst in de offertevergelijker. Je ziet per regel of het om een product, werk of materiaal gaat en hoe de prijs zich verhoudt tot marktprijzen en richtprijzen met bron. De offerte wordt in je browser gelezen: er gaat niets naar ons of naar anderen, tot je zelf kiest voor een tegenofferte."),
         ("Wat is een tegenofferte via Top Badkamers?",
-         "Na de check kun je de specificatie van je offerte gebruiken voor een aanvraag bij maximaal drie badkamerspecialisten. Je naam, adres en de naam van je huidige aanbieder gaan niet mee, en je ziet en bewerkt de tekst voordat je iets verstuurt. De specialisten maken een eigen offerte op dezelfde specificatie. Voor jou is dat gratis; de specialist betaalt ons een vergoeding per aanvraag."),
-        ("Wat kost het om via Top Badkamers offertes aan te vragen?",
-         "Niets. Aanvragen is gratis en vrijblijvend. Wij worden betaald door de bedrijven die je aanvraag ontvangen."),
+         "Na de check kun je de specificatie van je offerte gebruiken voor een aanvraag bij maximaal drie badkamerspecialisten. Je naam, adres en de naam van je huidige aanbieder gaan niet mee, en je ziet en bewerkt de tekst voordat je iets verstuurt. De specialisten maken een eigen offerte op dezelfde specificatie. Voor jou is dat gratis."),
         ("Hoeveel bedrijven nemen er contact met mij op?",
          "Maximaal drie. Dat is genoeg om echt te vergelijken, en weinig genoeg om niet dagenlang gebeld te worden. Je gegevens gaan nooit naar meer partijen."),
         ("Ben ik verplicht een offerte te accepteren?",
@@ -247,6 +246,8 @@ def build_home():
          "We controleren KvK-inschrijving en aansprakelijkheidsverzekering, en we kijken of het bedrijf het gevraagde werk doet. Bij herhaalde klachten stoppen we de samenwerking."),
         ("Wat gebeurt er met mijn gegevens?",
          "Je gegevens gaan alleen naar maximaal 3 bedrijven uit jouw regio. Andere partijen krijgen ze niet en we gebruiken ze niet voor ongevraagde reclame. Zie onze privacyverklaring."),
+        ("Wat kost het om via Top Badkamers offertes aan te vragen?",
+         "Niets. Aanvragen is gratis en vrijblijvend. Wij worden betaald door de bedrijven die je aanvraag ontvangen, met een vaste vergoeding per aanvraag. Meer daarover lees je op onze pagina over hoe wij geld verdienen."),
     ]
     faq_html, faq_ld = faq_blok(faqs)
 
@@ -279,13 +280,13 @@ def build_home():
   <p style="margin-top:14px"><a class="link" href="/inspiratie/voor-en-na/">Bekijk alle vier de voor-en-na-voorbeelden →</a></p>
 </div></section>{VOORNA_JS}"""
 
-    body = (hero + beleving2.zo_werkt_het() + check_sec + beleving2.inspiratie() + voorna_sec + beleving.sectie_droombadkamer()
+    body = (hero + beleving2.zo_werkt_het() + visie_home() + check_sec + beleving2.inspiratie() + voorna_sec + beleving.sectie_droombadkamer()
             + beleving.sectie_ontdek() + waarom_blok() + diensten_sec + prijs_sec + beleving.sectie_cijfers()
             + tips_sec + regio_sec + faq_html + vakmensen_sec + cta_blok())
 
     write("/", page(
         "Badkamerofferte vergelijken en checken | Top Badkamers",
-        "Check je badkamerofferte gratis per regel tegen marktprijzen, of vraag vrijblijvend offertes aan bij maximaal 3 badkamerspecialisten. Je offerte blijft in je browser.",
+        "Zie wat een badkamer echt kost: check je offerte gratis per regel tegen marktprijzen, of vraag offertes aan bij maximaal 3 vakmensen uit je regio.",
         "/", body, [org_ld, web_ld, faq_ld]), prio=1.0, freq="weekly")
 
 
@@ -989,13 +990,12 @@ def build_static_pages():
     body = f"""{cr}
 <section class="section-sm"><div class="wrap narrow prose">
   <h1>Over {naam}</h1>
-  <p class="lead">{naam} is opgezet omdat een goede badkamerspecialist vinden onnodig lastig is. Je belt een paar bedrijven, de helft belt niet terug, en de offertes die je krijgt zijn zo verschillend opgebouwd dat je ze niet kunt vergelijken.</p>
+  <p class="lead">{naam} brengt mensen die een badkamer willen laten maken in contact met badkamerspecialisten uit hun regio. We doen dat met één idee: vakmensen moeten hun vak kunnen doen, en jij moet kunnen zien wat een eerlijke prijs is.</p>
+
+  {visie_overons()}
 
   <h2>Wat we doen</h2>
   <p>Wij verzamelen jouw aanvraag en zetten die door naar maximaal drie bedrijven die in jouw regio werken en het gevraagde werk doen. Zij nemen rechtstreeks contact met je op. Wij zitten daar verder niet tussen: je onderhandelt zelf, je kiest zelf, en de opdracht sluit je rechtstreeks met het bedrijf.</p>
-
-  <h2>Hoe we geld verdienen</h2>
-  <p>Bedrijven betalen ons per aanvraag die ze ontvangen. Voor jou als aanvrager is de dienst gratis en er zit geen opslag op de offertes. Wij hebben er belang bij dat je een goed bedrijf vindt, want een bedrijf dat slecht werk levert of niet terugbelt, kost ons uiteindelijk aanvragers.</p>
 
   <h2>Welke bedrijven we toelaten</h2>
   <ul class="checklist">
@@ -1009,13 +1009,16 @@ def build_static_pages():
   <h2>Waar we werken</h2>
   <p>We beginnen in Flevoland, de randmeren, de Veluwe, de IJsseldelta, Amersfoort en het Gooi. <a href="/werkgebied/">Bekijk alle plaatsen</a>.</p>
 
+  <h2 id="verdienmodel">Hoe we geld verdienen</h2>
+  <p>Voor jou is {naam} gratis. Bedrijven betalen ons per aanvraag die ze ontvangen, en er zit geen opslag op de offertes. Wij hebben er dus belang bij dat je een goed bedrijf vindt: een bedrijf dat slecht werk levert of niet terugbelt, kost ons uiteindelijk aanvragers. Alles over ons verdienmodel lees je op <a href="/hoe-verdienen-wij-geld/">Hoe verdienen wij geld?</a></p>
+
   <h2>Contact</h2>
   <p>Vragen, klachten of een suggestie? Mail naar <a href="mailto:{SITE['email']}">{SITE['email']}</a> of ga naar de <a href="/contact/">contactpagina</a>.</p>
 </div></section>
 {cta_blok()}"""
     write("/over-ons/", page(
-        title(f"Over {naam}: zo werken we", brand=""),
-        f"{naam} koppelt aanvragers aan badkamerspecialisten in hun regio. Lees hoe we werken, welke bedrijven we toelaten en waarom het voor jou gratis is.",
+        title(f"Over {naam}: waarom we dit doen", brand=""),
+        f"Waarom {naam} bestaat: vakmensen tijd geven voor hun vak, en jou laten zien wat een badkamer echt kost. Lees hoe we werken en welke bedrijven we toelaten.",
         "/over-ons/", body, [cr_ld]), prio=0.5)
 
     # --- Contact ---
