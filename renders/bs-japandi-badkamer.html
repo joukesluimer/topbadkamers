@@ -2,70 +2,118 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<title>Render · japandi badkamer</title>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<title>Render · japandi badkamer (path tracing)</title>
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/src/index.js",
+  "three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/src/index.js"
+}}</script>
 </head>
 <body>
+<script>
+const _log = (m) => fetch('/log', { method: 'POST', body: String(m) }).catch(() => {});
+addEventListener('error', (e) => _log('FOUT ' + e.message + ' ' + (e.filename || '') + ':' + (e.lineno || '')));
+addEventListener('unhandledrejection', (e) => _log('FOUT ' + (e.reason && (e.reason.stack || e.reason))));
+for (const k of ['error', 'warn']) { const f = console[k]; console[k] = (...a) => { _log(k.toUpperCase() + ' ' + a.join(' ').slice(0, 600)); f.apply(console, a); }; }
+</script>
 <script type="module">
-import * as C from './bs-common.js';
+// Japandi-badkamer, path traced (bs-pt-common.js). Kamer 3,0 x 3,4 x 2,6 m.
+// Gebroken witte langwerpige tegel (30 x 7,5) in visgraat tot 1,25 m achter het meubel, zandkleurige kalkverf erboven,
+// warme terrazzo op de vloer en in de douche, licht eiken meubel met opzetkom, ronde spiegel, mat zwarte accenten.
+// Licht: laat middaglicht door matglas (links), geen kunstlicht aan. Camera op 1,3 m, ongeveer 28 mm.
+import * as C from './bs-pt-common.js';
 const { THREE } = C;
 C.pageStyle();
+const P = new URLSearchParams(location.search);
+const W = Number(P.get('w') || 1600);
+const room = { w: 3.0, d: 3.4, h: 2.6 };
+const { renderer, scene, camera } = C.setup({ fov: 46, w: W, h: Math.round(W / 1.5), fStop: 5.6, focus: 2.3 });
 
-// Japandi: gebroken witte langwerpige tegel in visgraat achter het meubel, zandkleurige kalkverf,
-// warme terrazzo op de vloer, licht eiken, zwarte accenten, nis in de douche en weinig spullen.
-const room = { w: 3.2, d: 3.6, h: 2.6 };
-const { renderer, scene, camera } = C.setup({ exposure: 0.95, fov: 56 });
-
-const visgraat = C.tileMaterial({ pattern: 'herring', tw: 0.3, th: 0.075, joint: 0.0018, base: '#ece6db', varL: 0.025, varS: 0.03, grout: '#d6cfc2', gloss: 0.12, seed: 51, wobble: 0.25, bevel: 2, rotate: Math.PI / 4, clearcoat: 0.4, normalScale: 0.7 });
-const zand = C.plasterMaterial('#d9cdbb', { cloud: 0.045, seed: 3 });
-const terrazzo = C.tileMaterial({ pattern: 'grid', tw: 0.6, th: 0.6, joint: 0.002, base: '#e6dfd3', varL: 0.008, grout: '#d5cdc0', gloss: 0.35, seed: 53, surface: C.SURF.terrazzo(['#b58c6a', '#8f8a82', '#d2c2ad', '#6f6a63', '#c7a183', '#f4efe7']), periodX: 1.2, periodY: 1.2, normalScale: 0.4 });
-const plafond = C.plasterMaterial('#efe9df', { cloud: 0.02 });
-const eiken = C.woodMaterial({ base: '#cfab80', seed: 61, size: 0.9, contrast: 0.12, roughness: 0.6 });
-const zwart = C.metalMaterial('zwart');
-const salie = C.fabricMaterial('#a4ae95');
+const visgraat = C.tileMaterial({ pattern: 'herring', tw: 0.3, th: 0.075, joint: 0.0022, base: '#ebe5da', varL: 0.03, varS: 0.03, grout: '#d3ccbf',
+  gloss: 0.1, seed: 51, wobble: 0.35, bevel: 2.2, rotate: Math.PI / 4, clearcoat: 0.5, normalScale: 0.8, smudge: 0.25 });
+const zand = C.plasterMaterial('#d8ccb9', { cloud: 0.06, seed: 3, roughness: 0.95 });
+const terrazzoOpts = { pattern: 'grid', tw: 0.6, th: 0.6, joint: 0.002, base: '#e4ddd1', varL: 0.008, grout: '#d3cbbe', gloss: 0.38, seed: 53,
+  surface: C.SURF.terrazzo(['#b08866', '#8f8a82', '#d2c2ad', '#6f6a63', '#c7a183', '#f4efe7']), periodX: 1.2, periodY: 1.2, normalScale: 0.35, lippage: 0.1, smudge: 0.4 };
+const terrazzo = C.tileMaterial(terrazzoOpts);
+const terrazzoWand = C.tileMaterial({ ...terrazzoOpts, seed: 57, gloss: 0.3 });
+const plafond = C.plasterMaterial('#efe9df', { cloud: 0.015 });
+const eiken = C.woodMaterial({ base: '#c9a57b', seed: 61, size: 0.8, contrast: 0.14, roughness: 0.62, clearcoat: 0.05 });
+const zwart = new THREE.MeshPhysicalMaterial({ color: '#1c1b1a', metalness: 0.5, roughness: 0.5 });
+const steen = new THREE.MeshPhysicalMaterial({ color: '#e3dbcf', roughness: 0.55 });
 
 C.floorCeil(scene, room, terrazzo, plafond);
-const raam = { u0: 1.55, u1: 2.45, v0: 1.3, v1: 2.3 };
-const nis = { u0: 0.22, u1: 0.82, v0: 1.05, v1: 1.4 };
-// douche: terrazzo-wand; achter meubel: visgraat; rest: kalkverf
-C.wall(scene, room, 'back', (u) => (u < 1.02 ? terrazzo : visgraat), (u) => (u < 1.02 ? terrazzo : zand), 1.25, [nis], 0.12, [1.02]);
-// boven de douche loopt de terrazzo door tot het plafond
-C.wall(scene, room, 'left', (u) => (u < 1.0 ? terrazzo : zand), (u) => (u < 1.0 ? terrazzo : zand), 1.25, [raam], 0.12, [1.0]);
+const raam = { u0: 1.6, u1: 2.45, v0: 1.3, v1: 2.25 };
+const nis = { u0: 0.22, u1: 0.82, v0: 1.05, v1: 1.38 };
+C.wall(scene, room, 'back', (u) => (u < 1.02 ? terrazzoWand : visgraat), (u) => (u < 1.02 ? terrazzoWand : zand), 1.25, [nis], 0.12, [1.02]);
+C.wall(scene, room, 'left', (u) => (u < 1.0 ? terrazzoWand : zand), (u) => (u < 1.0 ? terrazzoWand : zand), 1.25, [raam], 0.12, [1.0]);
 C.wall(scene, room, 'right', zand, zand, room.h, []);
-C.niche(scene, nis, terrazzo, 0.09);
-C.windowLight(scene, room, 'left', raam, { frame: '#cfab80', reveal: zand, sill: eiken, sunDir: [-1.0, 1.0, 0.5], sun: 5.5, fill: 1.3, glowI: 1.45 });
+C.frontWall(scene, room, zand, { u0: 1.9, u1: 2.73, metal: 'zwart', doorMat: eiken, frameMat: C.matteMaterial('#ece6dc', 0.5) });
+C.niche(scene, nis, terrazzoWand, 0.09);
+C.windowLight(scene, room, 'left', raam, { frame: '#c9a57b', reveal: zand, sill: eiken, intensity: Number(P.get('win') || 40), glowI: 5, glow: '#fff3e2' });
+// tegelrand: dunne eiken lijst bovenop de visgraat
+scene.add(C.boxMM(1.02, 1.25, 0, room.w, 1.27, 0.012, eiken));
 
 // inloopdouche met dun zwart profiel
 scene.add(C.shower('zwart', 0.52, room.h, { armY: 2.15, reach: 0.4, headR: 0.15, mixY: 1.0, handX: 0.32 }));
 scene.add(C.drain(0.52, 0.1, 0.8, 'zwart'));
-const glas = C.glassPanel({ len: 1.0, h: 2.0, wallProfile: zwart, profileMat: null, stab: zwart, stabLen: 1.02 });
+const glas = C.glassPanel({ len: 1.0, h: 2.0, wallProfile: zwart, stab: zwart, stabLen: 1.02 });
 glas.position.set(1.02, 0, 0); scene.add(glas);
-scene.add(C.bottle(C.matteMaterial('#efe8dc', 0.4), 0.4, 1.05, -0.045, 0.16, 0.028, zwart));
-scene.add(C.bottle(C.matteMaterial('#8a7f70', 0.4), 0.5, 1.05, -0.045, 0.13, 0.026, zwart));
+scene.traverse((m) => { if (m.isMesh && m.material && m.material.metalness > 0.3 && m.material.color && m.material.color.getHex() === 0x1b1b1c) m.material = zwart; });
+scene.add(C.soapPump(0.4, 1.05, -0.045, { h: 0.17, r: 0.029, mat: C.matteMaterial('#efe8dc', 0.45), pump: zwart }));
+scene.add(C.soapPump(0.51, 1.05, -0.045, { h: 0.14, r: 0.027, mat: C.matteMaterial('#8a7f70', 0.45), pump: zwart }));
 
-// eiken meubel met lage open plank en een opzetkom in zandsteenkleur
-const mx = 1.98;
-const meubel = C.vanity({ type: 'zwevend', w: 1.1, d: 0.46, h: 0.38, top: 0.85, mat: eiken, blad: eiken, bladT: 0.035, sink: 'opzet', bowlR: 0.2, bowlShape: 'rond', bowlScale: [1.0, 0.82], bowlMat: C.matteMaterial('#e8e1d6', 0.45), drawers: 1, handle: null });
-meubel.position.set(mx, 0, 0); scene.add(meubel);
-scene.add(C.tap('hoog', 'zwart', mx, 0.85, 0.07, 0.19));
-const sp = C.mirror(0.7, 0.7, 'rond', zwart, 0.012); sp.position.set(mx, 1.62, 0); scene.add(sp);
-scene.add(C.bottle(C.matteMaterial('#d8cfc0', 0.5), mx + 0.38, 0.85, 0.14, 0.12, 0.035, zwart));
-// krukje met handdoeken en een plant
-scene.add(C.stool(eiken, 2.85, 0.85, 0.45, 0.16));
-scene.add(C.towelStack([salie, C.fabricMaterial('#efe9de')], 2.85, 0.45, 0.85, 0.26, 0.2));
-scene.add(C.plant(2.92, 0.3, { potMat: C.matteMaterial('#cbbfae', 0.95), h: 0.6, seed: 10, potR: 0.14, potH: 0.32 }));
+// zwevend eiken meubel (1 lade, greeploos) met eiken blad en ovale opzetkom in steenkleur
+const mx = 1.98, mw = 1.1, md = 0.46, top = 0.85, bladT = 0.035;
+scene.add(C.rbox(mw, 0.3, md - 0.02, 0.004, eiken, mx, top - bladT - 0.15, (md - 0.02) / 2));
+scene.add(C.rbox(mw - 0.008, 0.29, 0.02, 0.003, eiken, mx, top - bladT - 0.15, md - 0.01));
+scene.add(C.box(mw - 0.008, 0.004, 0.006, C.matteMaterial('#2a2119', 0.9), mx, top - bladT - 0.004, md - 0.003));
+scene.add(C.rbox(mw + 0.02, bladT, md + 0.01, 0.006, eiken, mx, top - bladT / 2, (md + 0.01) / 2));
+{
+  const r = 0.2, q = [[0, 0], [r * 0.42, 0], [r * 0.48, 0.006], [r * 0.8, 0.035], [r * 0.96, 0.085], [r * 0.995, 0.118]];
+  for (let i = 1; i < 10; i++) { const a = Math.PI * i / 10; q.push([r * 0.98 + r * 0.016 * Math.cos(a), 0.118 + r * 0.016 * Math.sin(a)]); }
+  q.push([r * 0.96, 0.116], [r * 0.93, 0.085], [r * 0.76, 0.04], [r * 0.4, 0.022], [0, 0.02]);
+  const bowl = new THREE.Mesh(new THREE.LatheGeometry(q.map(([a, b]) => new THREE.Vector2(a, b)), 96), steen);
+  bowl.scale.set(1, 1, 0.82); bowl.position.set(mx - 0.05, top, md / 2 + 0.02); bowl.castShadow = bowl.receiveShadow = true; scene.add(bowl);
+  scene.add(C.cyl(0.018, 0.018, 0.003, zwart, mx - 0.05, top + 0.021, md / 2 + 0.02, 32));
+}
+{ const t = C.tap('hoog', 'zwart', mx - 0.05, top, 0.06, 0.18); t.traverse((m) => { if (m.isMesh) m.material = zwart; }); scene.add(t); }
+// ronde spiegel met dun zwart kader
+{
+  const R = 0.36, sy = 1.66;
+  const sp = new THREE.Mesh(new THREE.CircleGeometry(R - 0.004, 128), new THREE.MeshPhysicalMaterial({ color: '#e7e9e6', metalness: 1, roughness: 0 }));
+  sp.position.set(mx - 0.05, sy, 0.024); scene.add(sp);
+  const back = C.cyl(R - 0.01, R - 0.01, 0.018, C.matteMaterial('#1a1918', 0.7), mx - 0.05, sy, 0.012, 96); back.rotation.x = Math.PI / 2; scene.add(back);
+  const f = new THREE.Mesh(new THREE.TorusGeometry(R, 0.007, 16, 192), zwart); f.position.set(mx - 0.05, sy, 0.024); f.scale.z = 1.6; scene.add(f);
+}
+scene.add(C.branchVase(mx + 0.38, top, 0.16, { h: 0.5, seed: 8, vaseMat: C.matteMaterial('#b4a48f', 0.85), stems: 5 }));
+scene.add(C.soapPump(mx - 0.38, top, 0.13, { h: 0.15, r: 0.033, mat: C.matteMaterial('#d9cfbf', 0.55), pump: zwart, rotY: 0.6 }));
+// stapeltje handdoeken op een eiken krukje, linnen handdoek aan een zwart stangetje rechts
+const doek = (hex) => C.terryMaterial(hex);
+scene.add(C.stool(eiken, 2.7, 0.75, 0.45, 0.16));
+scene.add(C.towelPile([doek('#a2ab93'), doek('#efe9de')], 2.7, 0.45, 0.75, 0.26, 0.2, 0.045, 0.3));
+{
+  const bar = C.cyl(0.008, 0.008, 0.5, zwart, 0, 0, 0, 16); bar.rotation.x = Math.PI / 2; bar.position.set(room.w - 0.07, 1.45, 1.7); scene.add(bar);
+  for (const z of [1.47, 1.93]) { const s = C.cyl(0.006, 0.006, 0.07, zwart, room.w - 0.035, 1.45, z, 12); s.rotation.z = Math.PI / 2; scene.add(s); }
+  const hd = C.drapedTowel(new THREE.MeshPhysicalMaterial({ color: '#d7cbb7', roughness: 0.95, sheen: 0.6, sheenColor: '#efe6d6', side: THREE.DoubleSide }), 0.4, 0.6, 0.45, { seed: 9, barR: 0.008, thick: 0.003 });
+  hd.rotation.y = Math.PI / 2; hd.position.set(room.w - 0.07, 1.45, 1.7); scene.add(hd);
+}
+scene.add(C.branchVase(2.8, 0, 0.28, { h: 1.0, vaseH: 0.42, vaseR: 0.13, seed: 21, stems: 7, vaseMat: C.matteMaterial('#3b3631', 0.8), leaf: '#8b8a73', leaf2: '#a29d84' }));
+scene.add(C.bathMat(new THREE.MeshPhysicalMaterial({ color: '#e2d9ca', roughness: 1, sheen: 0.8, sheenColor: '#ffffff' }), mx, 0.85, 0.6, 0.42, 0));
 
 // hangtoilet onder het raam
-const wc = C.toilet(); wc.rotation.y = Math.PI / 2; wc.position.set(0, 0, 2.0); scene.add(wc);
-const plate = C.flushPlate('zwart', 0, 1.05, 0); plate.rotation.y = Math.PI / 2; plate.position.set(0, 0, 2.0); scene.add(plate);
-const warm = C.KELVIN.warm;
-C.spot(scene, 0.52, 0.35, room.h, warm, 5.5, { shadow: true, angle: 0.85 });
-C.spot(scene, mx, 0.3, room.h, warm, 5, { shadow: true, angle: 0.85 });
-C.spot(scene, 1.6, 1.9, room.h, warm, 3.5, {});
-scene.add(new THREE.HemisphereLight('#f6efe2', '#6b5f50', 0.2));
+{
+  const wc = C.toiletPT(C.CERAMIC(), { metal: 'zwart' }); wc.rotation.y = Math.PI / 2; wc.position.set(0, 0, 2.05); scene.add(wc);
+  const plate = C.flushPlate('zwart', 0, 1.05, 0); plate.rotation.y = Math.PI / 2; plate.position.set(0, 0, 2.05); scene.add(plate);
+  plate.traverse((m) => { if (m.isMesh) m.material = zwart; });
+}
+C.ventValve(scene, 1.5, 1.4, room.h);
+// spots uit; alleen de lichtgevende schijfjes (geen licht) voor de echtheid
+for (const [x, z] of [[0.52, 0.4], [mx, 0.35], [1.5, 2.2]]) C.spot(scene, x, z, room.h, C.KELVIN.warm, 0, { off: true, glow: 0.05 });
 
-C.archCamera(camera, [2.8, 1.35, 3.45], [0.95, 0, 0.25], -0.035);
-await C.finish(renderer, scene, camera, 'bs-japandi-badkamer', { aoRadius: 0.4, aoIntensity: 1.2, envScale: 0.6 });
+C.archCamera(camera, [2.42, 1.28, 2.85], [1.8, 0, 0.0], -0.03);
+await C.finish(renderer, scene, camera, 'bs-japandi-badkamer', { samples: 400, exposure: 1.45, wb: [1.0, 0.99, 0.97] });
 </script>
 </body>
 </html>

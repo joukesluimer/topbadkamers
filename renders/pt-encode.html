@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Path tracer · webp</title>
+</head>
+<body>
+<script type="module">
+// Zet de ontwikkelde path-tracer-render (/ptout/<naam>.bmp) om naar webp in
+// 1600, 800 en 400 px breed, met dezelfde maximale bestandsgroottes als
+// bd-common.js, en stuurt ze naar /save. Gebruik: pt-encode.html?name=bd-home
+const name = new URLSearchParams(location.search).get('name');
+const img = new Image();
+img.src = `/ptout/${name}.bmp?${Date.now()}`;
+await img.decode();
+
+function shrink(src, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+  x.drawImage(src, 0, 0, w, h);
+  return c;
+}
+// stapsgewijs halveren geeft scherpere verkleiningen
+const c1600 = shrink(img, 1600, 1067);
+const c800 = shrink(c1600, 800, 533);
+const c400 = shrink(c800, 400, 267);
+const out = [];
+for (const [c, w, max] of [[c1600, 1600, 245 * 1024], [c800, 800, 90 * 1024], [c400, 400, 30 * 1024]]) {
+  let q = 0.9, data;
+  for (;;) {
+    data = c.toDataURL('image/webp', q);
+    const bytes = Math.round((data.length - data.indexOf(',') - 1) * 0.75);
+    if (bytes <= max || q <= 0.5) break;
+    q = Math.round((q - 0.02) * 100) / 100;
+  }
+  const r = await fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `${name}-${w}.webp`, data }) });
+  out.push(`${w}:${q}:${(await r.json()).bytes}`);
+}
+document.title = 'klaar ' + out.join(' ');
+</script>
+</body>
+</html>

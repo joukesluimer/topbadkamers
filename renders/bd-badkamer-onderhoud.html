@@ -62,7 +62,7 @@ C.downlight(scene, 0.55, 0.6, H, { intensity: 2.2 });
 C.autoLights(scene, R, { window: 13, bounce: 5, colors: { floor: '#a3a19c' } });
 
 C.lookCamera(camera, [0.78, 0.78, 0.85], [0.07, 0.3, 0.07], 42);
-await C.finish(renderer, scene, camera, 'bd-badkamer-onderhoud', { envPos: [0.8, 1.2, 0.8], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
+await C.finish(renderer, scene, camera, 'bd-badkamer-onderhoud', { pt: { down: 5 }, envPos: [0.8, 1.2, 0.8], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
 </script>
 </body>
 </html>

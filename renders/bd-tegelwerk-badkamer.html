@@ -8,6 +8,7 @@
 <body>
 <script type="module">
 import * as C from './bd-common.js';
+import * as PR from './pt-props.js';
 const { THREE, MAT } = C;
 C.pageStyle();
 
@@ -101,11 +102,27 @@ lvl.rotation.set(-0.12, 0, Math.PI / 2);
 lvl.position.set(2.3, 0.3, 0.06);
 scene.add(lvl);
 
+// bouwsporen: stucloper, afplaktape, rubberhamer, spons
+PR.dropCloth(scene, 1.25, 0.78, 1.9, 1.05, 0.03, 5);
+PR.tapeStrip(scene, 0.3, 1.32, 2.2, 1.29, 0.048);
+{
+  const rubber = MAT.rubber('#1d1d1d');
+  const wood = C.woodMaterial({ light: '#d8b88e', dark: '#b8936a', seed: 9, ring: 40, rough: 0.6 });
+  const head = C.cyl(0.032, 0.11, rubber, 0, 0.032, 0, { axis: 'x' });
+  const handle = C.cyl(0.013, 0.3, wood, 0, 0.022, 0.15, { axis: 'z' });
+  const g = new THREE.Group(); g.add(head, handle);
+  g.position.set(1.22, 0.006, 0.5); g.rotation.y = 2.3;
+  scene.add(g);
+  const sponge = C.rbox(0.16, 0.05, 0.11, 0.012, new THREE.MeshStandardMaterial({ color: '#e7c35a', roughness: 1 }), 2.25, 0.03, 0.95);
+  sponge.rotation.y = -0.4;
+  scene.add(sponge);
+}
+
 C.downlight(scene, 1.3, 0.9, H, { intensity: 1.6 });
 C.autoLights(scene, R, { window: 15, bounce: 6, colors: { floor: '#b9b4ab', left: '#b8bdbb', right: '#b8bdbb', back: '#c9cbc6', front: '#b8bdbb' } });
 
 C.lookCamera(camera, [1.72, 1.08, 2.3], [1.12, 0.66, 0.0], 50);
-await C.finish(renderer, scene, camera, 'bd-tegelwerk-badkamer', { envPos: [1.3, 1.2, 1.2], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
+await C.finish(renderer, scene, camera, 'bd-tegelwerk-badkamer', { pt: { window: 1, down: 4 }, envPos: [1.3, 1.2, 1.2], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
 </script>
 </body>
 </html>

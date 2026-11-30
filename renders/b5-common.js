@@ -8,6 +8,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { WebGLPathTracer, PhysicalSpotLight } from 'three-gpu-pathtracer';
 
 export { THREE };
 
@@ -196,7 +198,7 @@ export function tileTextures(o) {
     const Hh = base.h + (R() - 0.5) * 2 * (o.varH ?? 0.004);
     const tint = [R(), R(), R(), R()];
     const rough = (o.gloss ?? 0.15) * (0.8 + R() * 0.4);
-    const wob = o.wobble ?? 0;
+    const wob = o.wobble ?? 0.04; // tegels zijn nooit helemaal vlak: lichte golving in de spiegeling
     const wseed = R() * 1000;
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       const x = (tx + dx * period[0]) * ppm + jp / 2, y = (ty + dy * period[1]) * ppm + jp / 2;
@@ -486,7 +488,12 @@ export function fabricMaterial(hex) {
 /* Renderer, omgeving en licht                                          */
 /* ------------------------------------------------------------------ */
 
-export const RENDER_W = 2400, RENDER_H = 1600; // 1,5x supersampling voor 1600x1067 (3:2)
+// Path tracing rendert direct op 1600 x 1067 (de jitter per monster geeft zelf anti-aliasing).
+// ?w=<breedte> voor snelle proefbeelden, ?raster=1 voor de oude (snelle, minder echte) rasterversie.
+const QS = new URLSearchParams(location.search);
+export const RASTER = QS.has('raster');
+export const RENDER_W = Number(QS.get('w') || (RASTER ? 2400 : 1600));
+export const RENDER_H = Math.round(RENDER_W / 1.5);
 
 export function setup(opts = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -523,6 +530,7 @@ export const KELVIN = { warm: '#ffc98f', neutraal: '#ffe2c0', koel: '#fff0e2' };
 export function spot(scene, x, z, H, color, intensity = 6, opts = {}) {
   const ring = cyl(0.045, 0.045, 0.01, matteMaterial('#e9e9e6', 0.4), x, H - 0.004, z);
   const disc = new THREE.Mesh(new THREE.CircleGeometry(0.03, 24), new THREE.MeshBasicMaterial({ color: '#fff8ee' }));
+  disc.material.userData.emis = 4;
   disc.rotation.x = Math.PI / 2; disc.position.set(x, H - 0.0105, z);
   scene.add(ring, disc);
   const s = new THREE.SpotLight(color, intensity, 0, opts.angle ?? 0.75, 0.75, 2);
@@ -589,6 +597,19 @@ export function floorCeil(scene, room, floorMat, ceilMat) {
   scene.add(c);
 }
 
+// Vierde wand achter de camera: maakt de kamer dicht, zodat het licht realistisch rondkaatst
+export function frontWall(scene, room, mat) {
+  scene.add(boxMM(-0.15, 0, room.d, room.w + 0.15, room.h, room.d + 0.12, mat));
+}
+
+// Camera zoals een interieurfotograaf: binnen in de kamer, op borsthoogte, horizontaal (rechte verticalen)
+// met een lensverschuiving. fov = verticale beeldhoek (66 graden is ongeveer 18 mm op full frame).
+export function photoCamera(camera, pos, target, fov = 66, shiftY = 0) {
+  camera.fov = fov;
+  camera.near = 0.02;
+  archCamera(camera, pos, target, shiftY);
+}
+
 /**
  * Raam in de linker- of achterwand (opening moet al in de wand zitten).
  * Matglas dat licht doorlaat, met een zonnestraal (directional light) die schaduw geeft.
@@ -618,6 +639,13 @@ export function windowLight(scene, room, side, hole, o = {}) {
     new THREE.MeshBasicMaterial({ color: new THREE.Color(o.glow ?? '#f4f7fb').multiplyScalar(o.glowI ?? 1.6) }));
   glow.position.set(0, 0, fz - 0.005);
   g.add(glow);
+  glow.material.userData.emis = o.glassEmis ?? 1.7;
+  if (!RASTER) {
+    // path tracing: daglicht als vlakke lichtbron net binnen het matglas (het glas zelf is wat de camera ziet)
+    const al = new THREE.RectAreaLight(o.glow ?? '#f4f7fb', o.area ?? 14, w - 2 * fw, h - 2 * fw);
+    al.position.set(0, 0, fz + 0.004);
+    g.add(al);
+  }
   if (side === 'left') { g.rotation.y = Math.PI / 2; g.position.set(0, (hole.v0 + hole.v1) / 2, uc); }
   else { g.position.set(uc, (hole.v0 + hole.v1) / 2, 0); }
   g.traverse((m) => { if (m.isMesh && m !== glow) { m.castShadow = true; m.receiveShadow = true; } });
@@ -636,6 +664,7 @@ export function windowLight(scene, room, side, hole, o = {}) {
   scene.add(sun, sun.target);
   // zacht licht dat het raam de ruimte in geeft (geen schaduw)
   const fill = new THREE.PointLight(o.glow ?? '#eef3fb', o.fill ?? 2.2, 0, 2);
+  fill.userData.fill = true;
   const inward = side === 'left' ? new THREE.Vector3(0.5, 0, 0) : new THREE.Vector3(0, 0, 0.5);
   fill.position.copy(c).add(inward);
   scene.add(fill);
@@ -1066,6 +1095,7 @@ export function sconce(scene, metal, x, y, zWall, color, intensity = 1.2, rotY =
 // Ledstrip onder een zwevend meubel
 export function ledStrip(scene, x, y, z, w, color, intensity = 1.5) {
   const strip = new THREE.Mesh(new THREE.BoxGeometry(w, 0.006, 0.012), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2) }));
+  strip.material.userData.emis = 3;
   strip.position.set(x, y, z); scene.add(strip);
   const pl = new THREE.PointLight(color, intensity, 1.2, 2);
   pl.position.set(x, y - 0.05, z + 0.05); scene.add(pl);
@@ -1153,8 +1183,10 @@ export function pageStyle() {
   document.head.appendChild(s);
 }
 
-// Gemeenschappelijk einde van elke scène: renderen, export klaarzetten, eventueel automatisch opslaan
+// Gemeenschappelijk einde van elke scène: renderen, export klaarzetten, eventueel automatisch opslaan.
+// Standaard path tracing (echt indirect licht, zachte schaduwen, echte reflecties); ?raster=1 = oude snelle versie.
 export async function finish(renderer, scene, camera, base, o = {}) {
+  if (!RASTER) return finishPT(renderer, scene, camera, base, o);
   if (o.envScale) {
     const seen = new Set();
     scene.traverse((m) => {
@@ -1166,8 +1198,387 @@ export async function finish(renderer, scene, camera, base, o = {}) {
   composer.render();
   installExport(renderer, base);
   window.ready = true;
-  if (new URLSearchParams(location.search).has('auto')) {
+  if (QS.has('auto')) {
     window.result = await window.exportAll();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Path tracing                                                         */
+/* ------------------------------------------------------------------ */
+
+function log(msg) {
+  console.log(msg);
+  fetch('/log', { method: 'POST', body: String(msg) }).catch(() => {});
+}
+
+// Lucht buiten het raam: equirectangular HDR, helder zenit, lichte horizon, grijsgroene grond
+function skyTexture(o = {}) {
+  const W = 256, H = 128, d = new Float32Array(W * H * 4);
+  const zen = new THREE.Color(o.zenith ?? '#9fb8d6'), hor = new THREE.Color(o.horizon ?? '#e9eef2'), gr = new THREE.Color(o.ground ?? '#6f7466');
+  const I = o.intensity ?? 1.0;
+  for (let j = 0; j < H; j++) {
+    const el = (0.5 - (j + 0.5) / H) * Math.PI; // +pi/2 boven
+    let c;
+    if (el >= 0) { const t = Math.pow(Math.sin(el), 0.6); c = hor.clone().lerp(zen, t); }
+    else { const t = Math.min(1, -el * 6); c = hor.clone().multiplyScalar(0.7).lerp(gr, t); }
+    for (let i = 0; i < W; i++) {
+      const k = (j * W + i) * 4;
+      d[k] = c.r * I; d[k + 1] = c.g * I; d[k + 2] = c.b * I; d[k + 3] = 1;
+    }
+  }
+  const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.FloatType);
+  t.mapping = THREE.EquirectangularReflectionMapping; t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+// Basis- en hulpmaterialen geschikt maken voor de path tracer
+function ptPrepare(scene, o) {
+  const replace = [];
+  const seen = new Map();
+  scene.traverse((m) => {
+    if (m.isReflector) { replace.push(m); return; }
+    if (m.userData.rasterOnly) { replace.push(m); return; }
+    if (!m.material) return;
+    const conv = (mt) => {
+      if (seen.has(mt)) return seen.get(mt);
+      let r = mt;
+      if (mt.isMeshBasicMaterial) {
+        // lichtgevende vlakken (lampjes, tl-buis, ledstrip): echt emitterend
+        const c = mt.color.clone();
+        const k = Math.max(c.r, c.g, c.b, 1e-3);
+        r = new THREE.MeshStandardMaterial({ color: '#000000', emissive: c.clone().multiplyScalar(1 / k), emissiveIntensity: mt.userData.emis ?? k * (o.emissiveScale ?? 3), roughness: 1 });
+      } else if (mt.transparent && mt.opacity < 0.5 && !mt.map) {
+        // glas: echte transmissie
+        // (transmissie geeft zwart op de AMD/Metal-driver; daarom stochastische doorzichtigheid met echte spiegeling)
+        r = new THREE.MeshPhysicalMaterial({ color: '#eef6f2', metalness: 0, roughness: 0.0, transparent: true, opacity: 0.1, ior: 1.5, side: THREE.DoubleSide });
+      } else if (mt.transparent && mt.opacity < 0.9 && !mt.map) {
+        // glasrand: groenig, half doorschijnend
+        r = new THREE.MeshPhysicalMaterial({ color: '#a8cfc0', roughness: 0.05, transparent: true, opacity: 0.5, ior: 1.5 });
+      } else {
+        r = mt;
+        if (r.transparent && !(r.opacity < 0.9)) { r.transparent = false; r.opacity = 1; }
+        if (r.transmission > 0) { r.transmission = 0; r.transparent = true; r.opacity = 0.12; }
+        // clearcoat geeft zwarte vlakken op de AMD/Metal-driver: vertalen naar een iets gladder basismateriaal
+        if (r.clearcoat > 0) {
+          r.roughness = Math.min(r.roughness, r.roughness * (1 - 0.5 * r.clearcoat) + 0.04 * r.clearcoat);
+          if (r.roughnessMap) r.roughness = 1 - 0.35 * r.clearcoat;
+          r.clearcoat = 0;
+        }
+      }
+      seen.set(mt, r);
+      return r;
+    };
+    m.material = Array.isArray(m.material) ? m.material.map(conv) : conv(m.material);
+  });
+  for (const m of replace) {
+    if (m.isReflector) {
+      const mm = new THREE.Mesh(m.geometry, new THREE.MeshPhysicalMaterial({ color: o.mirrorTint ?? '#e9eeec', metalness: 1, roughness: 0 }));
+      mm.position.copy(m.position); mm.quaternion.copy(m.quaternion); mm.scale.copy(m.scale);
+      m.parent.add(mm);
+    }
+    m.parent.remove(m);
+  }
+  // lampen: spots worden fysieke spots met een kleine straal, raamvullicht en hemelbol vervallen (de path tracer rekent indirect licht zelf)
+  const lights = [];
+  scene.traverse((l) => { if (l.isLight) lights.push(l); });
+  for (const l of lights) {
+    if (l.isHemisphereLight || l.isAmbientLight || l.userData.fill) { l.parent.remove(l); continue; }
+    if (l.isSpotLight && !l.isPhysicalSpotLight) {
+      const s = new PhysicalSpotLight(l.color, l.intensity * (o.spotScale ?? 1), 0, l.angle, Math.max(l.penumbra, 0.6), 2);
+      s.radius = 0.03; s.position.copy(l.position); s.target = l.target;
+      l.parent.add(s); l.parent.remove(l);
+    } else if (l.isPointLight) {
+      l.intensity *= o.pointScale ?? 1;
+    } else if (l.isDirectionalLight) {
+      l.intensity *= o.sunScale ?? 1;
+    }
+  }
+}
+
+// Fotografische nabewerking: lichte bloei rond lichtbronnen, chromatische afwijking aan de randen,
+// vignettering, filmische curve en sensorruis die in de schaduwen sterker is.
+function photoFinish(src, o = {}) {
+  const w = src.width, h = src.height;
+  const c = canvas(w, h), x = c.getContext('2d');
+  x.drawImage(src, 0, 0);
+  // bloei: heldere delen vervaagd en zacht opgeteld
+  if (o.bloom !== 0) {
+    const s = 4, bw = Math.round(w / s), bh = Math.round(h / s);
+    const b = canvas(bw, bh), bx = b.getContext('2d');
+    bx.drawImage(src, 0, 0, bw, bh);
+    const id = bx.getImageData(0, 0, bw, bh), d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const L = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255;
+      const k = Math.max(0, (L - 0.88) / 0.12);
+      d[i] *= k; d[i + 1] *= k; d[i + 2] *= k;
+    }
+    bx.putImageData(id, 0, 0);
+    const b2 = canvas(bw, bh), b2x = b2.getContext('2d');
+    b2x.filter = `blur(${Math.round(bw / 90)}px)`; b2x.drawImage(b, 0, 0);
+    x.globalCompositeOperation = 'lighter'; x.globalAlpha = o.bloom ?? 0.2;
+    x.drawImage(b2, 0, 0, w, h);
+    b2x.filter = `blur(${Math.round(bw / 25)}px)`; b2x.clearRect(0, 0, bw, bh); b2x.drawImage(b, 0, 0);
+    x.globalAlpha = (o.bloom ?? 0.2) * 0.5; x.drawImage(b2, 0, 0, w, h);
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
+  }
+  const id = x.getImageData(0, 0, w, h), d = id.data;
+  const out = new Uint8ClampedArray(d.length);
+  const R = rng(o.seed ?? 5);
+  const ca = o.ca ?? 0.0009, vig = o.vignette ?? 0.28, grain = o.grain ?? 3.2;
+  const cx = w / 2, cy = h / 2, rmax = Math.hypot(cx, cy);
+  const lift = o.lift ?? 0.012, warm = o.warm ?? [0.97, 1.0, 1.04];
+  const sample = (px, py, ch) => {
+    const xi = Math.min(w - 1, Math.max(0, Math.round(px))), yi = Math.min(h - 1, Math.max(0, Math.round(py)));
+    return d[(yi * w + xi) * 4 + ch];
+  };
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+    const k = (y * w + xx) * 4;
+    const dx = xx - cx, dy = y - cy, r = Math.hypot(dx, dy) / rmax;
+    let rr = sample(cx + dx * (1 + ca), cy + dy * (1 + ca), 0);
+    let gg = d[k + 1];
+    let bb = sample(cx + dx * (1 - ca), cy + dy * (1 - ca), 2);
+    // vignettering (cos^4-achtig)
+    const v = 1 - vig * Math.pow(r, 2.4);
+    rr *= v * warm[0]; gg *= v * warm[1]; bb *= v * warm[2];
+    // zwartpunt iets opgetild, zoals bij een echte sensor/jpeg
+    rr = rr * (1 - lift) + 255 * lift; gg = gg * (1 - lift) + 255 * lift; bb = bb * (1 - lift) + 255 * lift;
+    // ruis: luminantie + een beetje kleur, sterker in donkere delen
+    const L = (rr * 0.3 + gg * 0.59 + bb * 0.11) / 255;
+    const amp = grain * (0.6 + 1.2 * (1 - L));
+    const n = (R() + R() + R() - 1.5) * amp;
+    out[k] = rr + n + (R() - 0.5) * amp * 0.5; out[k + 1] = gg + n; out[k + 2] = bb + n + (R() - 0.5) * amp * 0.5; out[k + 3] = 255;
+  }
+  id.data.set(out);
+  x.putImageData(id, 0, 0);
+  return c;
+}
+
+// Accumulatiebeeld van de path tracer als lineaire floats (RGBA) uitlezen
+function readHDR(renderer, texture, W, H) {
+  const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, depthBuffer: false });
+  const q = new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { map: { value: texture } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main(){ vec4 c = texture2D(map, vUv); gl_FragColor = vec4(c.rgb, 1.0); }',
+    depthTest: false, depthWrite: false,
+  }));
+  renderer.setRenderTarget(rt); q.render(renderer);
+  const out = new Float32Array(W * H * 4);
+  renderer.readRenderTargetPixels(rt, 0, 0, W, H, out);
+  renderer.setRenderTarget(null); rt.dispose();
+  return out;
+}
+
+// Hulpbuffers met dezelfde camera: albedo (a = 1: filteren, 0: niet, bv. spiegel, chroom, lampen) en normaal + diepte
+function auxBuffers(renderer, scene, camera, W, H) {
+  const saved = new Map();
+  const albedoMat = new Map(), hidden = [];
+  scene.traverse((m) => {
+    if (!m.isMesh) return;
+    saved.set(m, m.material);
+    const mt = Array.isArray(m.material) ? m.material[0] : m.material;
+    if (mt.transparent && mt.opacity < 0.6) { hidden.push(m); m.visible = false; return; }
+    if (!albedoMat.has(mt)) {
+      const emissive = mt.emissive && mt.emissiveIntensity > 0 && (mt.emissive.r + mt.emissive.g + mt.emissive.b) > 0;
+      const shiny = (mt.metalness ?? 0) > 0.5;
+      const keep = emissive || shiny;
+      albedoMat.set(mt, new THREE.ShaderMaterial({
+        uniforms: { map: { value: mt.map ?? null }, useMap: { value: mt.map ? 1 : 0 }, color: { value: (mt.color ?? new THREE.Color(1, 1, 1)).clone() }, keep: { value: keep ? 0 : 1 }, uvT: { value: mt.map ? mt.map.matrix : new THREE.Matrix3() } },
+        vertexShader: 'uniform mat3 uvT; varying vec2 vUv; void main(){ vUv = (uvT * vec3(uv, 1.0)).xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'uniform sampler2D map; uniform int useMap; uniform vec3 color; uniform float keep; varying vec2 vUv; void main(){ vec3 a = color; if (useMap == 1) { vec4 t = texture2D(map, vUv); a *= t.rgb; } gl_FragColor = vec4(max(a, vec3(0.02)), keep); }',
+        side: mt.side,
+      }));
+      if (mt.map) mt.map.updateMatrix();
+    }
+  });
+  const nd = new THREE.ShaderMaterial({
+    vertexShader: 'varying float vZ; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'varying float vZ; void main(){ gl_FragColor = vec4(0.0, 0.0, 0.0, vZ); }',
+    side: THREE.DoubleSide,
+  });
+  // normalen inclusief normal maps (voegen, afgeschuinde tegelranden), zodat die niet weggefilterd worden
+  const normalMat = new Map();
+  for (const mt of albedoMat.keys()) normalMat.set(mt, new THREE.MeshNormalMaterial({ normalMap: mt.normalMap ?? null, normalScale: mt.normalScale ?? new THREE.Vector2(1, 1), side: THREE.DoubleSide }));
+  const bg = scene.background; scene.background = null;
+  const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType });
+  const read = () => { const a = new Float32Array(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, a); return a; };
+  const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
+  scene.traverse((m) => { if (m.isMesh && albedoMat.has(Array.isArray(saved.get(m)) ? saved.get(m)[0] : saved.get(m))) m.material = albedoMat.get(Array.isArray(saved.get(m)) ? saved.get(m)[0] : saved.get(m)); });
+  renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, camera);
+  const albedo = read();
+  scene.traverse((m) => { if (m.isMesh && saved.has(m)) { const k = Array.isArray(saved.get(m)) ? saved.get(m)[0] : saved.get(m); m.material = normalMat.get(k) ?? nd; } });
+  renderer.clear(); renderer.render(scene, camera);
+  const nrm = read();
+  scene.traverse((m) => { if (m.isMesh && saved.has(m)) m.material = nd; });
+  renderer.clear(); renderer.render(scene, camera);
+  const normal = read();
+  for (let i = 0; i < normal.length; i += 4) { normal[i] = nrm[i] * 2 - 1; normal[i + 1] = nrm[i + 1] * 2 - 1; normal[i + 2] = nrm[i + 2] * 2 - 1; }
+  scene.traverse((m) => { if (saved.has(m)) m.material = saved.get(m); });
+  hidden.forEach((m) => { m.visible = true; });
+  renderer.setRenderTarget(null); renderer.toneMapping = tm; scene.background = bg; rt.dispose();
+  return { albedo, normal };
+}
+
+/**
+ * Ruisonderdrukking (à-trous, gestuurd door albedo, normaal en diepte). Het licht wordt los van de textuur
+ * gefilterd (kleur gedeeld door albedo), zodat tegels, voegen en nerf scherp blijven. Vuurvliegjes worden
+ * eerst afgekapt op een veelvoud van de lokale mediaan.
+ */
+function denoise(hdr, aux, W, H, o = {}) {
+  const N = W * H;
+  const A = aux.albedo, Nd = aux.normal;
+  let L = new Float32Array(N * 3);
+  // ongeldige pixels (NaN/Inf uit de path tracer, of geen albedo): niet meetellen, invullen vanuit de buren
+  let bad = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const k = i * 4;
+    if (!(A[k] > 1e-4 && A[k + 1] > 1e-4 && A[k + 2] > 1e-4)) { A[k] = A[k + 1] = A[k + 2] = 1; }
+    for (let c = 0; c < 3; c++) {
+      const v = hdr[k + c] / A[k + c];
+      if (Number.isFinite(v)) L[i * 3 + c] = v; else { L[i * 3 + c] = 0; bad[i] = 1; }
+    }
+  }
+  // y-as: readPixels is onderste rij eerst; alle buffers hebben dezelfde ordening, dus geen omkering nodig
+  // vuurvliegjes: luminantie begrenzen op k x mediaan van 5x5
+  const lum = new Float32Array(N);
+  for (let i = 0; i < N; i++) lum[i] = 0.2126 * L[i * 3] + 0.7152 * L[i * 3 + 1] + 0.0722 * L[i * 3 + 2];
+  const win = new Float32Array(25), kf = o.firefly ?? 3.0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    let n = 0;
+    for (let dy = -2; dy <= 2; dy++) { const yy = Math.min(H - 1, Math.max(0, y + dy)); for (let dx = -2; dx <= 2; dx++) { const xx = Math.min(W - 1, Math.max(0, x + dx)); win[n++] = lum[yy * W + xx]; } }
+    win.sort();
+    const lim = win[12] * kf + 0.02;
+    if (lum[i] > lim) { const f = lim / lum[i]; L[i * 3] *= f; L[i * 3 + 1] *= f; L[i * 3 + 2] *= f; }
+  }
+  // à-trous
+  const h = [1 / 16, 1 / 4, 3 / 8, 1 / 4, 1 / 16];
+  const sn = o.sigmaN ?? 0.08, sz = o.sigmaZ ?? 0.03, sa = o.sigmaA ?? 0.12, sl0 = o.sigmaL ?? 1.2;
+  const iters = o.iterations ?? 5;
+  let out = new Float32Array(N * 3);
+  for (let it = 0; it < iters; it++) {
+    const step = 1 << it;
+    const sl = sl0 * Math.pow(0.6, it);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, k4 = i * 4, k3 = i * 3;
+      const keep = A[k4 + 3] < 0.5;
+      if (keep && it >= (o.keepIters ?? 5)) { out[k3] = L[k3]; out[k3 + 1] = L[k3 + 1]; out[k3 + 2] = L[k3 + 2]; continue; }
+      const nx = Nd[k4], ny = Nd[k4 + 1], nz = Nd[k4 + 2], z = Nd[k4 + 3];
+      const ar = A[k4], ag = A[k4 + 1], ab = A[k4 + 2];
+      const lr = L[k3], lg = L[k3 + 1], lb = L[k3 + 2];
+      const ll = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+      let wr = 0, sr = 0, sg = 0, sb = 0;
+      for (let j = -2; j <= 2; j++) {
+        const yy = y + j * step; if (yy < 0 || yy >= H) continue;
+        for (let m = -2; m <= 2; m++) {
+          const xx = x + m * step; if (xx < 0 || xx >= W) continue;
+          const q = yy * W + xx, q4 = q * 4, q3 = q * 3;
+          if (bad[q] || (A[q4 + 3] < 0.5) !== keep) continue;
+          const dn = 1 - (nx * Nd[q4] + ny * Nd[q4 + 1] + nz * Nd[q4 + 2]);
+          const dz = Math.abs(z - Nd[q4 + 3]) / (z * (step * 0.004 + 0.01));
+          const da = Math.abs(ar - A[q4]) + Math.abs(ag - A[q4 + 1]) + Math.abs(ab - A[q4 + 2]);
+          const ql = 0.2126 * L[q3] + 0.7152 * L[q3 + 1] + 0.0722 * L[q3 + 2];
+          const dl = Math.abs(ll - ql) / ((keep ? 0.6 : 1) * sl * (ll + ql + 0.05));
+          const w = h[j + 2] * h[m + 2] * Math.exp(-(keep ? 0 : dn / sn) - dz * dz * sz * 30 - (da / sa) * (da / sa) - dl * dl);
+          wr += w; sr += w * L[q3]; sg += w * L[q3 + 1]; sb += w * L[q3 + 2];
+        }
+      }
+      if (wr > 0) { out[k3] = sr / wr; out[k3 + 1] = sg / wr; out[k3 + 2] = sb / wr; } else { out[k3] = L[k3]; out[k3 + 1] = L[k3 + 1]; out[k3 + 2] = L[k3 + 2]; }
+    }
+    // pixels die nu een waarde van hun buren kregen, tellen voortaan mee
+    for (let i = 0; i < N; i++) if (bad[i] && (out[i * 3] + out[i * 3 + 1] + out[i * 3 + 2]) > 0) bad[i] = 0;
+    const t = L; L = out; out = t;
+  }
+  const res = new Float32Array(N * 4);
+  for (let i = 0; i < N; i++) {
+    const k = i * 4;
+    res[k] = L[i * 3] * A[k]; res[k + 1] = L[i * 3 + 1] * A[k + 1]; res[k + 2] = L[i * 3 + 2] * A[k + 2]; res[k + 3] = 1;
+  }
+  return res;
+}
+
+// ACES-filmcurve (zelfde fit als three.js) en sRGB, naar het canvas (bovenste rij eerst)
+function toCanvas(img, target, W, H, exposure) {
+  const c = canvas(W, H), x = c.getContext('2d');
+  const id = x.createImageData(W, H), d = id.data;
+  const enc = (v) => { v = Math.min(1, Math.max(0, v)); return 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055); };
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+    const k = ((H - 1 - y) * W + xx) * 4, o = (y * W + xx) * 4;
+    let r = img[k] * exposure / 0.6, g = img[k + 1] * exposure / 0.6, b = img[k + 2] * exposure / 0.6;
+    const ri = 0.59719 * r + 0.35458 * g + 0.04823 * b, gi = 0.07600 * r + 0.90834 * g + 0.01566 * b, bi = 0.02840 * r + 0.13383 * g + 0.83777 * b;
+    const f = (v) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
+    const rf = f(ri), gf = f(gi), bf = f(bi);
+    d[o] = enc(1.60475 * rf - 0.53108 * gf - 0.07367 * bf);
+    d[o + 1] = enc(-0.10208 * rf + 1.10813 * gf - 0.00605 * bf);
+    d[o + 2] = enc(-0.00327 * rf - 0.07276 * gf + 1.07602 * bf);
+    d[o + 3] = 255;
+  }
+  x.putImageData(id, 0, 0);
+  window.__final = c;
+}
+
+async function finishPT(renderer, scene, camera, base, o = {}) {
+  const samples = Number(QS.get('spp') || o.samples || 400);
+  if (!THREE.Scene.prototype.backgroundRotation) { THREE.Scene.prototype.backgroundRotation = new THREE.Euler(); THREE.Scene.prototype.environmentRotation = new THREE.Euler(); }
+  ptPrepare(scene, o);
+  const sky = skyTexture(o.sky);
+  scene.environment = sky;
+  scene.background = sky;
+  scene.environmentIntensity = 1; scene.backgroundIntensity = 1;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = Number(QS.get('exp') || o.exposure || 1.0);
+  const pt = new WebGLPathTracer(renderer);
+  pt.bounces = o.bounces ?? 6;
+  pt.transmissiveBounces = 8;
+  pt.filterGlossyFactor = o.filterGlossy ?? 0.5;
+  pt.tiles.set(o.tiles ?? 2, o.tiles ?? 2);
+  pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 0;
+  pt.dynamicLowRes = false; pt.rasterizeScene = false;
+  pt.textureSize.set(o.textureSize ?? 2048, o.textureSize ?? 2048);
+  const t0 = performance.now();
+  pt.setScene(scene, camera);
+  log(`${base} scene klaar in ${((performance.now() - t0) / 1000).toFixed(1)} s, ${RENDER_W}x${RENDER_H}, ${samples} spp`);
+  const t1 = performance.now();
+  let last = 0;
+  const gl = renderer.getContext(), px = new Uint8Array(4);
+  while (pt.samples < samples) {
+    pt.renderSample();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    if (pt.samples - last >= 10) {
+      last = Math.floor(pt.samples);
+      log(`${base} spp ${last} / ${samples}  ${((performance.now() - t1) / 1000).toFixed(0)} s`);
+    }
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  // eigen ruisonderdrukking: HDR-beeld + hulpbuffers (albedo, normaal, diepte) uit een rasterpass
+  const hdr = readHDR(renderer, pt.target.texture, RENDER_W, RENDER_H);
+  const aux = auxBuffers(renderer, scene, camera, RENDER_W, RENDER_H);
+  const t2 = performance.now();
+  const img = QS.has('nodenoise') ? hdr : denoise(hdr, aux, RENDER_W, RENDER_H, o.denoise ?? {});
+  log(`${base} ruisonderdrukking ${((performance.now() - t2) / 1000).toFixed(1)} s`);
+  toCanvas(img, renderer.domElement, RENDER_W, RENDER_H, renderer.toneMappingExposure);
+  window.exportAll = async () => {
+    const full = photoFinish(window.__final, o.photo);
+    const c1600 = RENDER_W === 1600 ? full : shrinkTo(full, 1600, 1067);
+    const c800 = shrinkTo(c1600, 800, 533);
+    const c400 = shrinkTo(c800, 400, 267);
+    const out = [];
+    const list = QS.has('preview') ? [[c1600, 'preview', 400 * 1024]] : [[c1600, 1600, 245 * 1024], [c800, 800, 90 * 1024], [c400, 400, 32 * 1024]];
+    for (const [c, w, max] of list) {
+      const { data, q, bytes } = await encode(c, max);
+      const name = `${base}-${w}.webp`;
+      const r = await fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, data }) });
+      out.push({ name, q, bytes, ok: (await r.json()).ok });
+    }
+    return out;
+  };
+  window.ready = true;
+  log(`${base} render klaar in ${((performance.now() - t1) / 1000).toFixed(0)} s`);
+  if (QS.has('auto')) {
+    window.result = await window.exportAll();
+    log(`${base} export ${JSON.stringify(window.result)}`);
   }
 }
 
@@ -1202,9 +1613,15 @@ export const DECOR = {
   },
   // gemêleerd, licht gevlekt oppervlak (typische jaren-80-tegel)
   vlek: (donker) => (ctx, x, y, w, h, R) => {
-    for (let i = 0; i < 40; i++) {
-      ctx.fillStyle = `rgba(${donker},${0.04 + R() * 0.08})`;
-      const rr = (0.03 + R() * 0.12) * w;
+    // gemêleerd: een paar zachte wolken en veel fijne spikkels, zoals bij echte glazuurtegels van toen
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = `rgba(${donker},${0.015 + R() * 0.025})`;
+      const rr = (0.08 + R() * 0.2) * w;
+      ctx.beginPath(); ctx.arc(x + R() * w, y + R() * h, rr, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = 0; i < 260; i++) {
+      ctx.fillStyle = `rgba(${donker},${0.08 + R() * 0.22})`;
+      const rr = (0.002 + R() * R() * 0.012) * w;
       ctx.beginPath(); ctx.arc(x + R() * w, y + R() * h, rr, 0, Math.PI * 2); ctx.fill();
     }
   },
@@ -1235,6 +1652,7 @@ export function tlBuis(scene, x, y, z, len = 0.6, o = {}) {
   const g = new THREE.Group();
   g.add(box(len + 0.04, 0.05, 0.06, matteMaterial('#eceae2', 0.5), 0, 0, 0.03));
   const buis = cyl(0.013, 0.013, len, new THREE.MeshBasicMaterial({ color: new THREE.Color('#f1fbff').multiplyScalar(2.2) }), 0, -0.035, 0.035, 16);
+  buis.material.userData.emis = 3.5;
   buis.rotation.z = Math.PI / 2; buis.castShadow = false; g.add(buis);
   for (const sx of [-1, 1]) g.add(box(0.02, 0.04, 0.04, matteMaterial('#d8d6cc', 0.5), sx * (len / 2 + 0.005), -0.03, 0.035));
   g.position.set(x, y, z); g.rotation.y = o.rotY ?? 0;
@@ -1255,6 +1673,7 @@ export function tlBuis(scene, x, y, z, len = 0.6, o = {}) {
 export function bolLamp(scene, x, z, H, color = '#ffd9a8', intensity = 3) {
   const glob = new THREE.Mesh(new THREE.SphereGeometry(0.13, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
     new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff1dc').multiplyScalar(1.5) }));
+  glob.material.userData.emis = 2.0;
   glob.rotation.x = Math.PI; glob.position.set(x, H - 0.02, z);
   scene.add(glob);
   scene.add(cyl(0.12, 0.12, 0.02, matteMaterial('#efece4', 0.5), x, H - 0.01, z));
@@ -1322,6 +1741,8 @@ export function inbouwBad(o = {}) {
   g.add(box(0.015, diep, iW, bm, iL / 2 - 0.0075, y0 + diep / 2, W / 2));
   const kop = new THREE.Mesh(new THREE.BoxGeometry(0.015, diep, iW), bm); kop.castShadow = kop.receiveShadow = true;
   kop.position.set(-iL / 2 + 0.1, y0 + diep / 2, W / 2); kop.rotation.z = -0.35; g.add(kop);
+  // afdekking tussen schuine rugsteun en kopse rand (anders een donkere spleet)
+  g.add(box(0.19, 0.03, iW, o.rimMat ?? bm, -iL / 2 + 0.095, H - 0.015, W / 2));
   g.add(cyl(0.025, 0.025, 0.004, metalMaterial('chroom'), iL / 2 - 0.12, y0 + 0.012, W / 2));
   return g;
 }
@@ -1397,6 +1818,8 @@ export function dakraam(scene, xKnie, kneeH, xTop, H, z, t, o = {}) {
   const fm = matteMaterial(o.frame ?? '#f2f1ee', 0.45);
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(l - 0.1, w - 0.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(o.glow ?? '#eef4fb').multiplyScalar(o.glowI ?? 1.5) }));
   glow.rotation.x = Math.PI / 2; glow.position.y = -0.004; g.add(glow);
+  glow.material.userData.emis = o.glassEmis ?? 1.7;
+  if (!RASTER) { const al = new THREE.RectAreaLight(o.glow ?? '#eef4fb', o.area ?? 14, l - 0.1, w - 0.1); al.rotation.x = -Math.PI / 2; al.position.y = -0.012; g.add(al); }
   g.add(box(l, 0.05, 0.05, fm, 0, -0.02, w / 2 - 0.025)); g.add(box(l, 0.05, 0.05, fm, 0, -0.02, -w / 2 + 0.025));
   g.add(box(0.05, 0.05, w, fm, l / 2 - 0.025, -0.02, 0)); g.add(box(0.05, 0.05, w, fm, -l / 2 + 0.025, -0.02, 0));
   g.rotation.z = -ang;
@@ -1411,6 +1834,7 @@ export function dakraam(scene, xKnie, kneeH, xTop, H, z, t, o = {}) {
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 8;
   scene.add(sun, sun.target);
   const fill = new THREE.PointLight(o.glow ?? '#eef3fb', o.fill ?? 1.8, 0, 2);
+  fill.userData.fill = true;
   fill.position.set(px - Math.sin(ang) * 0.4, py - Math.cos(ang) * 0.4, z); scene.add(fill);
   return { sun, fill };
 }

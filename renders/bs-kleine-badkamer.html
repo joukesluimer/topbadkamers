@@ -2,67 +2,107 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<title>Render · kleine badkamer</title>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<title>Render · kleine badkamer (path tracing)</title>
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/src/index.js",
+  "three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/src/index.js"
+}}</script>
 </head>
 <body>
+<script>
+const _log = (m) => fetch('/log', { method: 'POST', body: String(m) }).catch(() => {});
+addEventListener('error', (e) => _log('FOUT ' + e.message + ' ' + (e.filename || '') + ':' + (e.lineno || '')));
+addEventListener('unhandledrejection', (e) => _log('FOUT ' + (e.reason && (e.reason.stack || e.reason))));
+for (const k of ['error', 'warn']) { const f = console[k]; console[k] = (...a) => { _log(k.toUpperCase() + ' ' + a.join(' ').slice(0, 600)); f.apply(console, a); }; }
+</script>
 <script type="module">
-import * as C from './bs-common.js';
+// Kleine badkamer van 1,8 x 2,2 m, path traced (bs-pt-common.js), gefotografeerd vanuit de deuropening.
+// Inloopdouche met helder glas in de hoek, hangtoilet ernaast, smal zwevend meubel (60 x 40) met grote spiegel
+// aan de zijwand. Glanzend witte tegels 30 x 60, lichtgrijze vloer 60 x 60 ook in de douche, chroom.
+// Licht: klein bovenraam met matglas boven de douche + twee neutraalwitte spots. Camera op 1,4 m, ongeveer 18 mm.
+import * as C from './bs-pt-common.js';
 const { THREE } = C;
 C.pageStyle();
-
-// Kleine badkamer van 1,8 x 2,2 m: inloopdouche met helder glas in de hoek, hangtoilet naast de douche,
-// smal zwevend meubel met grote spiegel aan de zijwand. Lichte grote tegels, dezelfde vloer in de douche,
-// chromen kranen en koel licht.
+const P = new URLSearchParams(location.search);
+const W = Number(P.get('w') || 1600);
 const room = { w: 1.8, d: 2.2, h: 2.6 };
-const { renderer, scene, camera } = C.setup({ exposure: 0.86, fov: 60 });
+const { renderer, scene, camera } = C.setup({ fov: 66, w: W, h: Math.round(W / 1.5), fStop: 8, focus: 1.8 });
 
-const wit = C.tileMaterial({ pattern: 'grid', tw: 0.3, th: 0.6, joint: 0.002, base: '#f3f2ef', varL: 0.008, grout: '#dcdad5', gloss: 0.12, seed: 81, periodX: 1.2, periodY: 1.2, bevel: 1.5, clearcoat: 0.5, normalScale: 0.5 });
-const vloer = C.tileMaterial({ pattern: 'grid', tw: 0.6, th: 0.6, joint: 0.002, base: '#a8a6a0', varL: 0.015, grout: '#96948e', gloss: 0.45, seed: 83, surface: C.SURF.betonZacht, periodX: 1.2, periodY: 1.2, speck: 0.03, normalScale: 0.5 });
-const plafond = C.plasterMaterial('#f4f3f0', { cloud: 0.015 });
-const witMeubel = new THREE.MeshPhysicalMaterial({ color: '#f5f5f3', roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 0.9 });
+const wit = C.tileMaterial({ pattern: 'grid', tw: 0.3, th: 0.6, joint: 0.0022, base: '#f2f1ee', varL: 0.007, grout: '#d9d7d2', gloss: 0.06, seed: 81,
+  periodX: 1.2, periodY: 1.2, bevel: 1.6, clearcoat: 0.6, normalScale: 0.4, lippage: 0.2, smudge: 0.3 });
+const vloer = C.tileMaterial({ pattern: 'grid', tw: 0.6, th: 0.6, joint: 0.0022, base: '#adaba5', varL: 0.014, grout: '#9b9993', gloss: 0.45, seed: 83,
+  surface: C.SURF.betonZacht, periodX: 1.2, periodY: 1.2, speck: 0.04, normalScale: 0.5, lippage: 0.12, smudge: 0.5 });
+const plafond = C.plasterMaterial('#f4f3f0', { cloud: 0.012 });
+const gang = C.plasterMaterial('#e9e6e0', { cloud: 0.02 });
+const witMeubel = new THREE.MeshPhysicalMaterial({ color: '#f4f4f2', roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.06 });
+const solid = new THREE.MeshPhysicalMaterial({ color: '#f5f4f1', roughness: 0.25, clearcoat: 0.4, clearcoatRoughness: 0.15 });
+const chroom = C.metalMaterial('chroom');
 
 C.floorCeil(scene, room, vloer, plafond);
-const nis = { u0: 0.2, u1: 0.7, v0: 1.05, v1: 1.35 };
-const raam = { u0: 0.25, u1: 0.75, v0: 1.85, v1: 2.4 };
+const nis = { u0: 0.18, u1: 0.72, v0: 1.05, v1: 1.35 };
+const raam = { u0: 0.2, u1: 0.78, v0: 1.85, v1: 2.4 };
 C.wall(scene, room, 'back', wit, wit, room.h, [nis]);
 C.wall(scene, room, 'left', wit, wit, room.h, [raam]);
 C.wall(scene, room, 'right', wit, wit, room.h, []);
+C.frontWall(scene, room, wit, { u0: 0.5, u1: 1.33, door: false, switch: false, frameMat: C.matteMaterial('#f1f0ec', 0.35) });
+// gang achter de camera (licht dat via de deur binnenkomt en terugkaatst)
+scene.add(C.boxMM(-0.5, 0, room.d + 1.4, room.w + 0.5, room.h, room.d + 1.5, gang));
+scene.add(C.boxMM(-0.5, 0, room.d + 0.12, -0.4, room.h, room.d + 1.4, gang));
+scene.add(C.boxMM(room.w + 0.4, 0, room.d + 0.12, room.w + 0.5, room.h, room.d + 1.4, gang));
 C.niche(scene, nis, wit, 0.09);
-// klein bovenraam (matglas) boven de douche
-C.windowLight(scene, room, 'left', raam, { frame: '#f2f1ee', reveal: wit, sunDir: [-1.0, 1.2, 0.4], sun: 4.0, fill: 0.9, glowI: 1.45 });
+C.windowLight(scene, room, 'left', raam, { frame: '#f2f1ee', reveal: wit, intensity: Number(P.get('win') || 30), glowI: 5, glow: '#f3f6fa' });
 
-// inloopdouche in de hoek, 90 x 90 cm, met helder glas
+// inloopdouche in de hoek, 90 x 90, helder glas met chromen profiel
 scene.add(C.shower('chroom', 0.45, room.h, { armY: 2.12, reach: 0.36, headR: 0.13, mixY: 1.0, handX: 0.27, mixW: 0.28 }));
 scene.add(C.drain(0.45, 0.08, 0.7, 'rvs'));
-const glas = C.glassPanel({ len: 0.85, h: 2.0, wallProfile: C.metalMaterial('chroom'), stab: C.metalMaterial('chroom'), stabLen: 0.92 });
+const glas = C.glassPanel({ len: 0.85, h: 2.0, wallProfile: chroom, stab: chroom, stabLen: 0.92 });
 glas.position.set(0.92, 0, 0); scene.add(glas);
-scene.add(C.bottle(C.matteMaterial('#ffffff', 0.3), 0.35, 1.05, -0.045, 0.15, 0.026, C.metalMaterial('chroom')));
-scene.add(C.bottle(C.matteMaterial('#9fb7c4', 0.3), 0.45, 1.05, -0.045, 0.13, 0.024, C.metalMaterial('chroom')));
+scene.add(C.soapPump(0.32, 1.05, -0.045, { h: 0.17, r: 0.028, mat: C.matteMaterial('#ffffff', 0.3), pump: chroom }));
+scene.add(C.soapPump(0.43, 1.05, -0.045, { h: 0.14, r: 0.026, mat: C.matteMaterial('#9fb7c4', 0.3), pump: chroom }));
 
-// hangtoilet naast de douche, tegen de achterwand
-const wc = C.toilet(); wc.position.set(1.36, 0, 0); scene.add(wc);
-scene.add(C.flushPlate('chroom', 1.36, 1.05, 0));
-// smal zwevend meubel (60 x 40 cm) met grote spiegel aan de rechterwand
-const mz = 1.45;
-const meubel = C.vanity({ type: 'zwevend', w: 0.6, d: 0.4, h: 0.4, top: 0.86, mat: witMeubel, blad: C.CERAMIC(), sink: 'geintegreerd', drawers: 1, metal: 'chroom', bladT: 0.035, handle: null });
-meubel.rotation.y = -Math.PI / 2; meubel.position.set(room.w, 0, mz); scene.add(meubel);
-const kraan = C.tap('hoog', 'chroom', 0, 0.86, 0.06, 0.16); kraan.rotation.y = -Math.PI / 2; kraan.position.set(room.w, 0, mz); scene.add(kraan);
-const sp = C.mirror(0.6, 0.95, 'rect', null); sp.rotation.y = -Math.PI / 2; sp.position.set(room.w, 1.55, mz); scene.add(sp);
-// handdoekhaakjes en een handdoek naast de deur
-const haak = C.metalMaterial('chroom');
-// houten douchemat voor de douche en een handdoek op de rand van het meubel
+// hangtoilet tegen de achterwand, naast de douche
+{
+  const wc = C.toiletPT(C.CERAMIC(), { metal: 'chroom', L: 0.5, w: 0.35 }); wc.position.set(1.36, 0, 0); scene.add(wc);
+  scene.add(C.flushPlate('chroom', 1.36, 1.05, 0));
+  const rh = C.rollHolder('chroom', 1.62, 0.7); scene.add(rh);
+}
+// smal zwevend meubel met grote spiegel aan de rechterwand
+const mz = 1.42;
+{
+  const v = C.integratedVanity({ w: 0.6, d: 0.4, top: 0.86, bladT: 0.03, h: 0.4, front: witMeubel, blad: solid, drawers: 1, basinW: 0.4, basinD: 0.24, metal: 'chroom' });
+  v.rotation.y = -Math.PI / 2; v.position.set(room.w, 0, mz); scene.add(v);
+  // greep: dunne chromen staaf
+  scene.add(C.box(0.012, 0.012, 0.3, chroom, room.w - 0.43, 0.76, mz));
+  const kraan = C.tap('hoog', 'chroom', 0, 0.86, 0.06, 0.15); kraan.rotation.y = -Math.PI / 2; kraan.position.set(room.w, 0, mz); scene.add(kraan);
+  const sp = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.95), new THREE.MeshPhysicalMaterial({ color: '#e8ebe9', metalness: 1, roughness: 0 }));
+  sp.rotation.y = -Math.PI / 2; sp.position.set(room.w - 0.008, 1.55, mz); scene.add(sp);
+  scene.add(C.boxMM(room.w - 0.007, 1.075, mz - 0.3, room.w, 2.025, mz + 0.3, C.matteMaterial('#cfd6d3', 0.3)));
+  scene.add(C.soapPump(room.w - 0.12, 0.86, mz + 0.22, { h: 0.15, r: 0.028, mat: C.matteMaterial('#ffffff', 0.3), pump: chroom }));
+  scene.add(C.toothCup(room.w - 0.1, 0.86, mz - 0.24, { mat: new THREE.MeshPhysicalMaterial({ color: '#f2f2f0', roughness: 0.2 }), brushes: ['#7fa6c2', '#eeeeea'] }));
+}
+// handdoek aan een haakje naast de deur (linkerwand)
+const doek = (hex) => C.terryMaterial(hex);
+{
+  const bar = C.cyl(0.008, 0.008, 0.4, chroom, 0, 0, 0, 16); bar.rotation.x = Math.PI / 2; bar.position.set(0.06, 1.5, 1.6); scene.add(bar);
+  for (const z of [1.42, 1.78]) { const s = C.cyl(0.006, 0.006, 0.06, chroom, 0.03, 1.5, z, 12); s.rotation.z = Math.PI / 2; scene.add(s); }
+  const hd = C.drapedTowel(doek('#9fb3c0'), 0.34, 0.55, 0.45, { seed: 6, barR: 0.008 });
+  hd.rotation.y = Math.PI / 2; hd.position.set(0.06, 1.5, 1.6); scene.add(hd);
+}
+// teak douchemat
 const teak = C.woodMaterial({ base: '#a7784c', seed: 91, size: 0.5, contrast: 0.2, roughness: 0.6 });
-for (let i = 0; i < 7; i++) scene.add(C.box(0.06, 0.02, 0.5, teak, 0.62 + i * 0.075, 0.025, 1.12));
-for (const zz of [0.92, 1.32]) scene.add(C.box(0.5, 0.015, 0.04, teak, 0.845, 0.0075, zz));
+for (let i = 0; i < 7; i++) scene.add(C.rbox(0.058, 0.02, 0.5, 0.004, teak, 0.62 + i * 0.075, 0.026, 1.12));
+for (const zz of [0.92, 1.32]) scene.add(C.rbox(0.5, 0.016, 0.04, 0.003, teak, 0.845, 0.008, zz));
+C.ventValve(scene, 1.3, 0.6, room.h);
 
-const koel = C.KELVIN.koel;
-C.spot(scene, 0.45, 0.4, room.h, koel, 5, { shadow: true, angle: 0.85 });
-C.spot(scene, 1.4, 1.45, room.h, koel, 5, { shadow: true, angle: 0.9 });
-scene.add(new THREE.HemisphereLight('#f2f4f6', '#6a6a68', 0.25));
+const neutraal = C.KELVIN.neutraal, si = Number(P.get('spot') || 6);
+C.spot(scene, 0.45, 0.45, room.h, neutraal, si, { angle: 0.8 });
+C.spot(scene, 1.35, 1.4, room.h, neutraal, si, { angle: 0.85 });
 
-C.archCamera(camera, [0.78, 1.4, 2.95], [1.05, 0, 0], -0.13);
-await C.finish(renderer, scene, camera, 'bs-kleine-badkamer', { aoRadius: 0.3, aoIntensity: 1.2, envScale: 0.6 });
+C.archCamera(camera, [0.9, 1.38, 2.27], [0.98, 0, 0], -0.2);
+await C.finish(renderer, scene, camera, 'bs-kleine-badkamer', { samples: 400, exposure: 1.25 });
 </script>
 </body>
 </html>

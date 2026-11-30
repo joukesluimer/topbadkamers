@@ -2,87 +2,107 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<title>Render · luxe badkamer</title>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<title>Render · luxe badkamer (path tracing)</title>
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/src/index.js",
+  "three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/src/index.js"
+}}</script>
 </head>
 <body>
+<script>
+const _log = (m) => fetch('/log', { method: 'POST', body: String(m) }).catch(() => {});
+addEventListener('error', (e) => _log('FOUT ' + e.message + ' ' + (e.filename || '') + ':' + (e.lineno || '')));
+addEventListener('unhandledrejection', (e) => _log('FOUT ' + (e.reason && (e.reason.stack || e.reason))));
+</script>
 <script type="module">
-import * as C from './b4-common.js';
+// Luxe badkamer (ronde 6), 4 x 4,2 m: fotorealistisch met path tracing op de GPU (b8-common.js).
+// Achterwand en douche in book-matched Calacatta met warme aders, verder greige kalkverf; dubbel meubel in
+// donker eiken met twee opzetkommen, twee boogspiegels, vrijstaand bad onder een groot raam, goudkleurige kranen.
+// ?view=1 overzicht (21 mm) · ?view=2 het dubbele meubel (35 mm)
+import * as C from './b8-common.js';
 const { THREE } = C;
 C.pageStyle();
+const room = { w: 4.0, d: 4.2, h: 2.7 };
+const { renderer, scene, camera } = C.setup({ exposure: 1.0 });
 
-// Luxe badkamer: ruime badkamer van 4 x 4,2 m. Wand van warm geaderd marmer (calacatta-look) achter het meubel,
-// warme greige wanden, grote lichte vloertegels, dubbel meubel in donker eiken met twee kommen,
-// vrijstaand bad onder het raam, ruime inloopdouche, goudkleurige kranen en wandlampjes.
-const room = { w: 4.0, d: 4.2, h: 2.8 };
-const { renderer, scene, camera } = C.setup({ exposure: 0.95, fov: 58 });
-
-const calacatta = C.tileMaterial({ pattern: 'grid', tw: 1.2, th: 2.8, joint: 0.0012, base: '#f3f0ea', varL: 0.005, grout: '#e0dcd4', gloss: 0.08, seed: 501, surface: C.SURF.marmerRijk({ n: 2, vein: '150,120,85', cloud: '205,195,180', warm: '210,180,130', angle: 1.25, strength: 1.0 }), periodX: 2.4, periodY: 2.8, ny: 1, clearcoat: 0.4, normalScale: 0.12, ppm: 700 });
-const greige = C.plasterMaterial('#d9d0c4', { cloud: 0.03, seed: 9, roughness: 0.85 });
-const vloer = C.tileMaterial({ pattern: 'grid', tw: 1.2, th: 1.2, joint: 0.0015, base: '#dcd6cc', varL: 0.01, grout: '#c9c2b6', gloss: 0.2, seed: 503, surface: C.SURF.betonZacht, periodX: 2.4, periodY: 2.4, clearcoat: 0.45, normalScale: 0.3 });
-const plafond = C.plasterMaterial('#f2efea', { cloud: 0.012 });
-const donkerEiken = C.woodMaterial({ base: '#5e4433', seed: 505, size: 0.8, contrast: 0.2, roughness: 0.45, clearcoat: 0.3 });
-const goud = C.metalMaterial('goud');
+const calA = C.marbleMaterial({ seed: 51, angle: 1.15, period: 1.6, slabW: 1.2, slabH: 2.7, base: [244, 240, 233], vein: [118, 104, 88], gold: [172, 138, 92], cloud: [222, 214, 202], strength: 0.95, roughness: 0.16, clearcoat: 0.9 });
+const calB = C.marbleMaterial({ seed: 52, angle: 0.8, period: 1.7, slabW: 1.2, slabH: 2.7, ox: 2.3, oy: 1.1, base: [244, 240, 233], vein: [118, 104, 88], gold: [172, 138, 92], cloud: [222, 214, 202], strength: 0.9, roughness: 0.16, clearcoat: 0.9 });
+const greige = C.microcementMaterial('#d8cfc3', { seed: 9, cloud: 0.04, rough: 0.9, strokes: 90 });
+const vloer = C.marbleMaterial({ tiles: true, slabW: 1.0, slabH: 1.0, nx: 2, ny: 2, seed: 57, angle: 0.4, period: 1.3, base: [232, 226, 216], vein: [176, 166, 152], gold: [180, 160, 130], cloud: [220, 212, 200], strength: 0.45, roughness: 0.38, clearcoat: 0.35, clearcoatRoughness: 0.12, joint: 0.0018, jointColor: 'rgba(190,182,170,0.9)' });
+const plafond = C.plasterMaterial('#f2efea', { cloud: 0.008, roughness: 0.95 });
+const donkerEiken = C.woodMaterial({ base: '#5a4030', seed: 505, size: 0.8, contrast: 0.22, roughness: 0.48, clearcoat: 0.25 });
+const goud = new THREE.MeshPhysicalMaterial({ color: '#d8b679', metalness: 1, roughness: 0.22 });
+const goudMat = new THREE.MeshPhysicalMaterial({ color: '#cbab74', metalness: 1, roughness: 0.4 });
+const keramiek = new THREE.MeshPhysicalMaterial({ color: '#f5f4f1', roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03 });
 
 C.floorCeil(scene, room, vloer, plafond);
-const raam = { u0: 1.9, u1: 3.1, v0: 1.2, v1: 2.45 };
-const nis = { u0: 0.25, u1: 1.15, v0: 1.22, v1: 1.5 };
-// douche (u < 1.4) en meubelwand in marmer, rest greige
-C.wall(scene, room, 'back', (u) => (u < 1.4 ? calacatta : calacatta), (u) => (u < 1.4 ? calacatta : calacatta), 1.2, [nis], 0.12, [1.4]);
-C.wall(scene, room, 'left', (u) => (u < 1.35 ? calacatta : greige), (u) => (u < 1.35 ? calacatta : greige), 1.2, [raam], 0.12, [1.35]);
+const raam = { u0: 1.85, u1: 3.25, v0: 0.95, v1: 2.45 };
+const nis = { u0: 0.25, u1: 1.15, v0: 1.15, v1: 1.45 };
+C.wall(scene, room, 'back', (u) => (u < 1.4 ? calB : calA), (u) => (u < 1.4 ? calB : calA), room.h, [nis], 0.12, [1.4]);
+C.wall(scene, room, 'left', (u) => (u < 1.4 ? calB : greige), (u) => (u < 1.4 ? calB : greige), room.h, [raam], 0.12, [1.4]);
 C.wall(scene, room, 'right', greige, greige, room.h, []);
+C.frontWall(scene, room, greige, { u0: 2.9, u1: 3.75 });
 C.niche(scene, nis, vloer, 0.09);
-C.windowLight(scene, room, 'left', raam, { frame: '#e6e1d8', reveal: greige, sill: vloer, sunDir: [-1.0, 1.0, 0.4], sun: 5.0, fill: 1.4, glowI: 1.45 });
+C.skirting(scene, [[1.4, 0, room.w, 0.012], [room.w - 0.012, 0, room.w, room.d], [0, 1.4, 0.012, room.d]], vloer, 0.08);
+C.openWindow(scene, room, 'left', raam, { frameMat: C.matteMaterial('#e9e5de', 0.42), reveal: greige, sill: vloer, transom: 1.05 });
+C.skyEnvironment(scene, { sun: [-0.85, 0.5, 0.12], sky: C.num('sky', 3), envScale: C.num('env', 0.25), sunLight: C.num('sun', 2) });
+C.windowPortal(scene, room, 'left', raam, { intensity: C.num('portal', 7), depth: 0.116 });
+// linnen gordijnen opzij
+const linnen = C.linenMaterial('#e6dfd3');
+for (const [z, s] of [[1.62, 7], [3.48, 8]]) { const g = C.curtain(linnen, 0.4, 2.55, 5, 0.035, s); g.rotation.y = Math.PI / 2; g.position.set(0.07, 2.62, z); scene.add(g); }
+scene.add(C.cyl(0.009, 0.009, 2.2, goud, 0.07, 2.64, 2.55).rotateX(Math.PI / 2));
 
 // ruime inloopdouche
-scene.add(C.shower('goud', 0.7, room.h, { armY: 2.25, reach: 0.5, headR: 0.2, mixY: 1.05, handX: 0.34, square: true }));
+scene.add(C.shower('goud', 0.7, room.h, { armY: 2.3, reach: 0.5, headR: 0.2, mixY: 1.05, handX: 0.34, square: true }));
 scene.add(C.drain(0.7, 0.1, 1.1, 'goud'));
 const glas = C.glassPanel({ len: 1.2, h: 2.1, wallProfile: goud, stab: goud, stabLen: 1.38, stabSide: 1 });
 glas.position.set(1.4, 0, 0); scene.add(glas);
-scene.add(C.bottle(C.matteMaterial('#efe8dc', 0.35), 0.45, 1.22, -0.045, 0.17, 0.028, goud));
-scene.add(C.bottle(C.matteMaterial('#5a4c40', 0.35), 0.56, 1.22, -0.045, 0.14, 0.026, goud));
+scene.add(C.bottle(C.matteMaterial('#efe8dc', 0.35), 0.45, 1.15, -0.045, 0.17, 0.028, goud));
+scene.add(C.bottle(C.matteMaterial('#5a4c40', 0.35), 0.56, 1.15, -0.045, 0.14, 0.026, goud));
 
-// vrijstaand bad onder het raam
-const bad = C.bath({ L: 1.75, W: 0.8, H: 0.6 });
-bad.rotation.y = Math.PI / 2; bad.position.set(0.72, 0, 2.5); scene.add(bad);
-scene.add(C.bathFiller('goud', 0.72, 1.48, 0));
-scene.add(C.stool(donkerEiken, 1.45, 3.15, 0.45, 0.16));
-scene.add(C.towelStack([C.fabricMaterial('#f2ede4'), C.fabricMaterial('#cbbfae')], 1.45, 0.45, 3.15, 0.26, 0.2));
+// vrijstaand bad onder het raam, met badkraan en een krukje met handdoeken
+const bad = C.bath({ L: 1.75, W: 0.8, H: 0.6, outer: keramiek });
+bad.rotation.y = Math.PI / 2; bad.position.set(0.62, 0, 2.55); scene.add(bad);
+scene.add(C.bathFiller('goud', 0.62, 1.5, 0));
+scene.add(C.stool(donkerEiken, 1.25, 1.55, 0.45, 0.16));
+scene.add(C.towelPile([C.terryMaterial('#efe9df'), C.terryMaterial('#d2c6b5')], 1.25, 0.45, 1.55, 0.3, 0.22, 0.05, 0.3));
+scene.add(C.eucalyptus(0.3, 0, 3.75, { vase: C.matteMaterial('#cfc5b8', 0.7), h: 0.75, stems: 9, vaseR: 0.12, vaseH: 0.42, seed: 21 }));
 
 // dubbel meubel met twee opzetkommen
-const mx = 2.7, mw = 1.8, top = 0.88;
-const meubel = C.vanity({ type: 'zwevend', w: mw, d: 0.52, h: 0.45, top, mat: donkerEiken, blad: vloer, bladT: 0.05, sink: 'opzet', sinkX: -0.42, bowlR: 0.21, bowlShape: 'rond', bowlScale: [1.0, 0.8], drawers: 2, handle: goud });
+const mx = 2.75, mw = 1.8, top = 0.88;
+const meubel = C.vanity({ type: 'zwevend', w: mw, d: 0.52, h: 0.45, top, mat: donkerEiken, blad: calA, bladT: 0.05, sink: 'opzet', sinkX: -0.42, bowlR: 0.21, bowlShape: 'rond', bowlScale: [1.0, 0.8], bowlMat: keramiek, drawers: 2, handle: goudMat });
 meubel.position.set(mx, 0, 0); scene.add(meubel);
-{ // tweede kom (zelfde vorm als in vanity)
-  const r = 0.21, prof = [[0, 0], [r * 0.45, 0], [r * 0.8, 0.03], [r * 0.97, 0.08], [r, 0.12], [r * 0.95, 0.12], [r * 0.92, 0.08], [r * 0.75, 0.035], [r * 0.4, 0.018], [0, 0.018]];
-  const kom = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([a, b]) => new THREE.Vector2(a, b)), 64), C.CERAMIC());
-  kom.castShadow = kom.receiveShadow = true; kom.scale.set(1, 1, 0.8); kom.position.set(mx + 0.42, top, 0.52 / 2 + 0.02); scene.add(kom);
+{
+  const r = 0.21, q = [[0, 0], [r * 0.45, 0], [r * 0.8, 0.03], [r * 0.97, 0.08], [r * 0.995, 0.11]];
+  const rc = r * 0.0275, cxr = r * 0.9725;
+  for (let i = 1; i < 12; i++) { const a = Math.PI * i / 12; q.push([cxr + rc * Math.cos(a), 0.11 + rc * Math.sin(a)]); }
+  const prof = q.concat([[r * 0.945, 0.11], [r * 0.92, 0.08], [r * 0.75, 0.035], [r * 0.4, 0.018], [0, 0.018]]);
+  const kom = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([a, b]) => new THREE.Vector2(a, b)), 64), keramiek);
+  kom.scale.set(1, 1, 0.8); kom.position.set(mx + 0.42, top, 0.52 / 2 + 0.02); scene.add(kom);
 }
 for (const sx of [-0.42, 0.42]) {
   scene.add(C.tap('wand', 'goud', mx + sx, top, 0, 0.2));
-  const sp = C.mirror(0.6, 0.85, 'boog', goud, 0.015); sp.position.set(mx + sx, 1.75, 0); scene.add(sp);
+  const sp = C.mirror(0.6, 0.88, 'boog', goud, 0.012); sp.position.set(mx + sx, 1.76, 0); scene.add(sp);
 }
-C.sconce(scene, 'goud', mx, 1.78, 0, C.KELVIN.warm, 0.8);
-C.sconce(scene, 'goud', mx - 0.88, 1.78, 0, C.KELVIN.warm, 0.6);
-C.sconce(scene, 'goud', mx + 0.88, 1.78, 0, C.KELVIN.warm, 0.6);
-C.ledStrip(scene, mx, top - 0.05 - 0.45 - 0.01, 0.34, mw - 0.1, C.KELVIN.warm, 0.8);
-scene.add(C.bottle(C.matteMaterial('#2a2622', 0.35), mx - 0.05, top, 0.14, 0.16, 0.03, goud));
-scene.add(C.towelStack([C.fabricMaterial('#f2ede4'), C.fabricMaterial('#f2ede4')], mx + 0.05 + 0.13, top, 0.3, 0.2, 0.18));
+for (const sx of [-0.9, 0, 0.9]) C.sconce(scene, 'goud', mx + sx, 1.8, 0, '#ffcf98', 0.35);
+// op het blad: marmeren plateau met flessen, opgerolde handdoekjes
+scene.add(C.rbox(0.26, 0.014, 0.14, 0.004, calB, mx, top + 0.007, 0.13));
+scene.add(C.bottle(C.matteMaterial('#2a2622', 0.3), mx - 0.05, top + 0.014, 0.13, 0.17, 0.03, goud));
+scene.add(C.bottle(new THREE.MeshPhysicalMaterial({ color: '#efe4cf', roughness: 0.05, transmission: 0.85, thickness: 0.04, ior: 1.5, attenuationColor: '#d6b98a', attenuationDistance: 0.1 }), mx + 0.06, top + 0.014, 0.13, 0.13, 0.03, goud));
+scene.add(C.towelPile([C.terryMaterial('#f2eee6'), C.terryMaterial('#f2eee6')], mx + 0.78, top, 0.28, 0.22, 0.17, 0.04, -0.1));
 const rail = C.towelRail('goud', 0, 0.55, 0.55, 1.2, 8); rail.rotation.y = -Math.PI / 2; rail.position.set(room.w, 0, 1.9); scene.add(rail);
-const hd = C.towel(C.fabricMaterial('#e9e1d4'), 0.45, 0.6, 0, 1.48, 0.06); hd.rotation.y = -Math.PI / 2; hd.position.set(room.w, 0, 1.9); scene.add(hd);
-scene.add(C.plant(3.75, 0.95, { potMat: C.matteMaterial('#e9e4dc', 0.3), h: 0.85, seed: 507, potR: 0.15, potH: 0.38 }));
+const hd = C.hangingTowel(C.terryMaterial('#e9e1d4'), 0.46, 0.62, 0.5, 0.012, 6); hd.rotation.y = -Math.PI / 2; hd.position.set(room.w - 0.06, 1.55, 1.9); scene.add(hd);
+// badmat voor het meubel
+scene.add(C.foldedTowel(C.terryMaterial('#e8e2d8'), 0.9, 0.55, 0.012, mx, 0, 1.05, 0, 8));
 
-const warm = C.KELVIN.warm;
-C.spot(scene, 0.7, 0.45, room.h, warm, 5.5, { shadow: true, angle: 0.85 });
-C.spot(scene, mx - 0.42, 0.35, room.h, warm, 4.5, { shadow: true, angle: 0.85 });
-C.spot(scene, mx + 0.42, 0.35, room.h, warm, 4.5, { shadow: true, angle: 0.85 });
-C.spot(scene, 0.8, 2.5, room.h, warm, 4.5, { shadow: true, angle: 0.9 });
-C.spot(scene, 2.6, 2.4, room.h, warm, 3.5, {});
-scene.add(new THREE.HemisphereLight('#f6f1e8', '#6b6458', 0.22));
+for (const [x, z] of [[0.7, 0.5], [mx - 0.42, 0.45], [mx + 0.42, 0.45], [0.9, 2.6], [2.6, 2.6]]) C.spot(scene, x, z, room.h, '#ffd9ae', 0);
 
-if (C.VIEW === 2) C.viewCamera(camera, [1.95, 1.3, 2.05], [2.95, 0, 0], -0.05, 50);
-else C.viewCamera(camera, [3.75, 1.45, 4.05], [1.2, 0, 0.6], -0.03, 60);
-await C.finish(renderer, scene, camera, `b4-luxe-badkamer-${C.VIEW}`, { aoRadius: 0.45, aoIntensity: 1.2, envScale: 0.6 });
+if (C.VIEW === 2) C.photoCamera(camera, [2.78, 1.3, 2.75], [2.75, 0, 0], { focal: 35, shift: 0.02, fStop: 5.6, focus: 2.5 });
+else C.photoCamera(camera, [3.75, 1.32, 4.05], [1.35, 0, 0.75], { focal: 20, shift: -0.05 });
+await C.finish(renderer, scene, camera, `b4-luxe-badkamer-${C.VIEW}`, { samples: 512 });
 </script>
 </body>
 </html>

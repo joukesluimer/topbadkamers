@@ -314,7 +314,7 @@ export const MAT = {
     return m;
   },
   glassEdge: () => new THREE.MeshStandardMaterial({ color: '#86b0a2', roughness: 0.1, transparent: true, opacity: 0.75, envMapIntensity: 1 }),
-  frosted: (glow = 1.6) => new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#f4f7fb', emissiveIntensity: glow, roughness: 0.9 }),
+  frosted: (glow = 1.6) => { const m = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#f4f7fb', emissiveIntensity: glow, roughness: 0.9 }); m.userData.pt = { light: 'window' }; return m; },
 };
 
 // Gips/latex op wand of plafond
@@ -397,7 +397,7 @@ export function tileMaterial(opts = {}) {
       if (surface === 'concrete') {
         const n1 = pfbm(fu, fv, nx * 3, ny * 3 * th / tw, seed + 3, 5);
         const n2 = hash2(px, py, seed);
-        L *= 1 + (n1 - 0.5) * 0.22 + (n2 - 0.5) * 0.05;
+        L *= 1 + (n1 - 0.5) * (opts.cloud ?? 0.22) + (n2 - 0.5) * 0.05;
         if (n2 > 0.997) L *= 0.75; // poriën
         h += (n1 - 0.5) * 0.00025 + (n2 > 0.997 ? -0.0003 : 0);
         rr = tileRough + (n1 - 0.5) * 0.25;
@@ -641,7 +641,9 @@ export function downlight(scene, x, z, H, opts = {}) {
   const { intensity = 5, color = '#ffe2bd', angle = 0.75, cast = true } = opts;
   const g = new THREE.Group();
   const trim = cyl(0.045, 0.006, MAT.whiteMatte('#f4f4f2'), x, H - 0.003, z, { cast: false });
-  const lens = cyl(0.028, 0.004, new THREE.MeshStandardMaterial({ color: '#fff', emissive: color, emissiveIntensity: 3.5 }), x, H - 0.007, z, { cast: false });
+  const lensMat = new THREE.MeshStandardMaterial({ color: '#fff', emissive: color, emissiveIntensity: 3.5 });
+  lensMat.userData.pt = { light: intensity > 0 ? 'down' : 'none' };
+  const lens = cyl(0.028, 0.004, lensMat, x, H - 0.007, z, { cast: false });
   const ring = cyl(0.036, 0.005, MAT.whiteMatte('#dcdcd8'), x, H - 0.0055, z, { cast: false });
   g.add(trim, ring, lens);
   scene.add(g);
@@ -1180,6 +1182,21 @@ export function ventValve(scene, x, z, H) {
 }
 
 // Vrijstaand bad (ovaal); lokaal midden op x=0, z=0
+// bovenste vlakke kap van een (geëxtrudeerde) vorm weghalen: anders is een bad
+// 'dicht' (in de rasterversie viel dat niet op, de path tracer ziet het wel)
+function dropTopCap(geo) {
+  if (!geo.index) geo.setIndex([...Array(geo.attributes.position.count).keys()]);
+  const pp = geo.attributes.position, idx = geo.index.array, keep = [];
+  let maxY = -1e9;
+  for (let i = 0; i < pp.count; i++) maxY = Math.max(maxY, pp.getY(i));
+  for (let i = 0; i < idx.length; i += 3) {
+    if ([0, 1, 2].every((k) => pp.getY(idx[i + k]) > maxY - 0.001)) continue;
+    keep.push(idx[i], idx[i + 1], idx[i + 2]);
+  }
+  geo.setIndex(keep);
+  return geo;
+}
+
 export function freestandingBath(mat, opts = {}) {
   const { l = 1.7, w = 0.8, h = 0.58 } = opts;
   const g = new THREE.Group();
@@ -1187,10 +1204,12 @@ export function freestandingBath(mat, opts = {}) {
   const p = outer.attributes.position;
   for (let i = 0; i < p.count; i++) { const t = p.getY(i) / h; const s = 0.82 + 0.18 * Math.pow(t, 0.6); p.setX(i, p.getX(i) * (0.9 + 0.1 * s)); p.setZ(i, p.getZ(i) * s); }
   outer = smoothNormals(outer);
+  dropTopCap(outer);
   g.add(mesh(outer, mat));
   const innerMat = mat.clone(); innerMat.side = THREE.BackSide;
   const inner = extrudeY(roundedRectShape(l - 0.08, w - 0.08, (w - 0.08) * 0.48), h - 0.12, 0.05, 5, 64);
   inner.translate(0, 0.13, 0);
+  dropTopCap(inner);
   const im = new THREE.Mesh(inner, innerMat); im.receiveShadow = true;
   g.add(im);
   // rand: ring bovenop die binnen- en buitenkant verbindt
@@ -1345,6 +1364,14 @@ export function pageStyle() {
 // Omgevingskaart, accumulatie en export. ?n=16 voor een snelle proef, ?auto=1 exporteert.
 export async function finish(renderer, scene, camera, base, opts = {}) {
   const q = new URLSearchParams(location.search);
+  if (q.get('pt')) {
+    // export naar de path tracer (renders/pt/), zie renders/pt-export.js
+    const { ptExport } = await import('./pt-export.js');
+    window.ptResult = await ptExport(scene, camera, base, opts.pt ?? {});
+    window.ready = true;
+    document.title = 'klaar';
+    return;
+  }
   const frames = +(q.get('n') ?? opts.frames ?? 64);
   const boost = opts.envBoost ?? 1;
   const seen = new Set();

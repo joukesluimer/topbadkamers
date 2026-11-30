@@ -2,75 +2,147 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<title>Render · moderne badkamer</title>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<title>Render · moderne badkamer (path tracing)</title>
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/src/index.js",
+  "three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/src/index.js"
+}}</script>
 </head>
 <body>
+<script>
+const _log = (m) => fetch('/log', { method: 'POST', body: String(m) }).catch(() => {});
+addEventListener('error', (e) => _log('FOUT ' + e.message + ' ' + (e.filename || '') + ':' + (e.lineno || '')));
+addEventListener('unhandledrejection', (e) => _log('FOUT ' + (e.reason && (e.reason.stack || e.reason))));
+for (const k of ['error', 'warn']) { const f = console[k]; console[k] = (...a) => { _log(k.toUpperCase() + ' ' + a.join(' ').slice(0, 600)); f.apply(console, a); }; }
+</script>
 <script type="module">
-import * as C from './bs-common.js';
+// Moderne badkamer, path traced (bs-pt-common.js). Echte maten: kamer 3,2 x 3,6 x 2,6 m.
+// Grote witte wandtegels 60x120, antraciet 60x60 op de vloer en in de douche, zwevend eiken meubel met
+// geïntegreerde wastafel, mat zwarte inbouwkranen, inloopdouche met helder glas, hangtoilet, handdoekradiator.
+// Licht: daglicht door matglas (links) + warme inbouwspots. Camera op 1,35 m, ongeveer 24 mm (kleinbeeld).
+// Parameters: ?spp=  ?w=  ?auto=1  ?raster=1 (snelle controle zonder path tracing)
+import * as C from './bs-pt-common.js';
 const { THREE } = C;
 C.pageStyle();
-
-// Moderne badkamer: grote witte wandtegels, antraciet 60x60 op de vloer en in de douche,
-// zwevend eiken meubel, mat zwarte kranen, inloopdouche met helder glas, warm licht.
+const P = new URLSearchParams(location.search);
+const W = Number(P.get('w') || 1600);
 const room = { w: 3.2, d: 3.6, h: 2.6 };
-const { renderer, scene, camera } = C.setup({ exposure: 0.92, fov: 56 });
+const { renderer, scene, camera } = C.setup({ fov: 50, w: W, h: Math.round(W / 1.5), fStop: 7, focus: 2.6 });
 
-const wit = C.tileMaterial({ pattern: 'grid', tw: 0.6, th: 1.2, joint: 0.0025, base: '#f1efea', varL: 0.008, grout: '#d9d6cf', gloss: 0.22, seed: 2, periodX: 2.4, periodY: 2.4, bevel: 1.5, normalScale: 0.5 });
-const antr = (seed) => C.tileMaterial({ pattern: 'grid', tw: 0.6, th: 0.6, joint: 0.003, base: '#4a4c4f', varL: 0.018, grout: '#3b3c3e', gloss: 0.42, seed, surface: C.SURF.betonZacht, periodX: 1.8, periodY: 1.8, speck: 0.04, normalScale: 0.7 });
+// materialen
+const wit = C.tileMaterial({ pattern: 'grid', tw: 0.6, th: 1.2, joint: 0.002, base: '#eeece7', varL: 0.006, grout: '#d6d3cc', gloss: 0.07,
+  seed: 2, periodX: 2.4, periodY: 2.4, bevel: 1.2, normalScale: 0.35, lippage: 0.16, smudge: 0.35, clearcoat: 0.55 });
+const antr = (seed) => C.tileMaterial({ pattern: 'grid', tw: 0.6, th: 0.6, joint: 0.0025, base: '#4b4c4d', varL: 0.014, grout: '#3a3a3b', gloss: 0.5,
+  seed, surface: C.SURF.betonZacht, periodX: 1.8, periodY: 1.8, speck: 0.05, normalScale: 0.6, lippage: 0.12, smudge: 0.5 });
 const vloer = antr(5), douchewand = antr(8);
-const plafond = C.plasterMaterial('#f3f2ef', { cloud: 0.015 });
-const eiken = C.woodMaterial({ base: '#c09468', seed: 11, size: 0.9, contrast: 0.14, roughness: 0.5 });
-const zwart = C.metalMaterial('zwart');
+const plafond = C.plasterMaterial('#f2f1ee', { cloud: 0.01 });
+const muurverf = C.plasterMaterial('#ecebe7', { cloud: 0.012 });
+const eiken = C.woodMaterial({ base: '#b88b5e', seed: 11, size: 0.9, contrast: 0.16, roughness: 0.55, clearcoat: 0.1 });
+const zwart = new THREE.MeshPhysicalMaterial({ color: '#1a1a1b', metalness: 0.6, roughness: 0.42 });
+const solid = new THREE.MeshPhysicalMaterial({ color: '#f3f2ee', roughness: 0.32, clearcoat: 0.3, clearcoatRoughness: 0.2 });
 
 // ruimte
 C.floorCeil(scene, room, vloer, plafond);
-const raam = { u0: 1.5, u1: 2.3, v0: 1.3, v1: 2.25 };
-const nis = { u0: 0.22, u1: 0.82, v0: 1.0, v1: 1.32 };
+const raam = { u0: 1.45, u1: 2.3, v0: 1.35, v1: 2.25 };
+const nis = { u0: 0.2, u1: 0.84, v0: 1.0, v1: 1.32 };
 C.wall(scene, room, 'back', (u) => (u < 1.02 ? douchewand : wit), wit, room.h, [nis], 0.12, [1.02]);
 C.wall(scene, room, 'left', (u) => (u < 1.0 ? douchewand : wit), wit, room.h, [raam], 0.12, [1.0]);
 C.wall(scene, room, 'right', wit, wit, room.h, []);
+C.frontWall(scene, room, wit, { u0: 2.05, u1: 2.88, metal: 'zwart', doorMat: C.matteMaterial('#f1f0ec', 0.35) });
 C.niche(scene, nis, douchewand, 0.09);
-C.windowLight(scene, room, 'left', raam, { frame: '#2a2a2b', reveal: wit, sunDir: [-1.0, 1.0, 0.55], sun: 5.5, fill: 1.2, glowI: 1.5 });
+C.windowLight(scene, room, 'left', raam, { frame: '#262627', reveal: wit, intensity: Number(P.get('win') || 22), glowI: 4.5, glow: '#f4f7fb' });
 
 // inloopdouche linksachter
-scene.add(C.shower('zwart', 0.52, room.h, { armY: 2.18, reach: 0.4, headR: 0.15, mixY: 1.1, handX: 0.3 }));
+scene.add(C.shower('zwart', 0.52, room.h, { armY: 2.2, reach: 0.4, headR: 0.15, mixY: 1.08, handX: 0.3 }));
 scene.add(C.drain(0.52, 0.1, 0.8, 'zwart'));
 const glas = C.glassPanel({ len: 1.05, h: 2.0, wallProfile: zwart, stab: zwart, stabLen: 1.02, stabSide: 1 });
 glas.position.set(1.02, 0, 0); scene.add(glas);
-// flesjes in de nis
-const flesMat = C.matteMaterial('#e9e4dc', 0.35);
-scene.add(C.bottle(flesMat, 0.38, 1.0, -0.045, 0.17, 0.028, zwart));
-scene.add(C.bottle(C.matteMaterial('#3d3a36', 0.35), 0.48, 1.0, -0.045, 0.15, 0.026, zwart));
+scene.add(C.soapPump(0.36, 1.0, -0.045, { h: 0.19, r: 0.03, mat: C.matteMaterial('#e9e4dc', 0.35), pump: zwart }));
+scene.add(C.soapPump(0.47, 1.0, -0.045, { h: 0.16, r: 0.028, mat: C.matteMaterial('#3c3936', 0.35), pump: zwart }));
 
-// zwevend meubel met geïntegreerde wastafel
-const mx = 1.98;
-const meubel = C.vanity({ type: 'zwevend', w: 1.2, d: 0.46, h: 0.42, top: 0.88, mat: eiken, blad: C.CERAMIC(), sink: 'geintegreerd', drawers: 2, metal: 'zwart', bladT: 0.04 });
-meubel.position.set(mx, 0, 0); scene.add(meubel);
-scene.add(C.tap('wand', 'zwart', mx, 0.88, 0, 0.17));
-C.ledStrip(scene, mx, 0.40, 0.3, 1.1, C.KELVIN.warm, 0.8);
-const sp = C.mirror(1.1, 0.75, 'rect', zwart, 0.012); sp.position.set(mx, 1.62, 0); scene.add(sp);
-scene.add(C.bottle(C.matteMaterial('#2b2b2b', 0.4), mx + 0.42, 0.88, 0.12, 0.17, 0.03, zwart));
-scene.add(C.towelStack([C.fabricMaterial('#e8e3da'), C.fabricMaterial('#e8e3da'), C.fabricMaterial('#9a8f80')], mx - 0.4, 0.88, 0.2, 0.26, 0.2));
+// zwevend eiken meubel met solid-surface blad en geïntegreerde wastafel
+const mx = 2.02, mw = 1.2, md = 0.46, top = 0.86, bladT = 0.025, kastH = 0.42;
+{
+  const y0 = top - bladT - kastH;
+  scene.add(C.rbox(mw - 0.004, kastH, md - 0.02, 0.003, eiken, mx, y0 + kastH / 2, (md - 0.02) / 2));
+  const gap = 0.004, fh = (kastH - 3 * gap) / 2;
+  for (let i = 0; i < 2; i++) {
+    const fy = y0 + gap + fh / 2 + i * (fh + gap);
+    scene.add(C.rbox(mw - 2 * gap, fh - 0.022, 0.019, 0.002, eiken, mx, fy - 0.011, md - 0.01));
+    // greeplijst: uitgefreesde sleuf bovenin het front
+    scene.add(C.box(mw - 2 * gap, 0.022, 0.012, zwart, mx, fy + fh / 2 - 0.011, md - 0.016));
+  }
+  // blad met uitsparing
+  const s = new THREE.Shape(); const hw = mw / 2, r = 0.004;
+  s.moveTo(-hw, 0); s.lineTo(hw, 0); s.lineTo(hw, md); s.lineTo(-hw, md); s.lineTo(-hw, 0);
+  const hole = new THREE.Path(); const bw = 0.5, bd = 0.3, bz = 0.22, br = 0.05;
+  hole.moveTo(-bw / 2 + br, bz - bd / 2); hole.lineTo(bw / 2 - br, bz - bd / 2); hole.quadraticCurveTo(bw / 2, bz - bd / 2, bw / 2, bz - bd / 2 + br);
+  hole.lineTo(bw / 2, bz + bd / 2 - br); hole.quadraticCurveTo(bw / 2, bz + bd / 2, bw / 2 - br, bz + bd / 2);
+  hole.lineTo(-bw / 2 + br, bz + bd / 2); hole.quadraticCurveTo(-bw / 2, bz + bd / 2, -bw / 2, bz + bd / 2 - br);
+  hole.lineTo(-bw / 2, bz - bd / 2 + br); hole.quadraticCurveTo(-bw / 2, bz - bd / 2, -bw / 2 + br, bz - bd / 2);
+  s.holes.push(hole);
+  const g = new THREE.ExtrudeGeometry(s, { depth: bladT - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 3, curveSegments: 12 });
+  g.rotateX(Math.PI / 2); g.translate(mx, top - r, 0);
+  const blad = new THREE.Mesh(g, solid); blad.castShadow = blad.receiveShadow = true; scene.add(blad);
+  // kom: afgeronde rechthoek die naar onder smaller wordt (loft), met bodem
+  const rr = (w, d, rad, n = 10) => { const pts = []; const cs = [[w / 2 - rad, d / 2 - rad, 0], [-w / 2 + rad, d / 2 - rad, Math.PI / 2], [-w / 2 + rad, -d / 2 + rad, Math.PI], [w / 2 - rad, -d / 2 + rad, Math.PI * 1.5]];
+    for (const [cx, cz, a0] of cs) for (let k = 0; k <= n; k++) { const a = a0 + k / n * Math.PI / 2; pts.push([cx + Math.cos(a) * rad, cz + Math.sin(a) * rad]); } return pts; };
+  const secs = [];
+  for (let k = 0; k <= 10; k++) { const t = k / 10, y = top - 0.002 - t * 0.12, sh = Math.pow(t, 2.2);
+    secs.push({ y, pts: rr(bw - 0.01 - sh * 0.12, bd - 0.01 - sh * 0.1, br - sh * 0.01).map(([x, z]) => [x + mx, -z + bz]) }); }
+  secs.reverse();
+  const kom = new THREE.Mesh(C.loftGeometry(secs, true, false), solid); kom.material = solid.clone(); kom.material.side = THREE.DoubleSide;
+  scene.add(kom);
+  scene.add(C.cyl(0.02, 0.02, 0.003, zwart, mx, top - 0.121, bz + 0.04, 32));
+}
+scene.add(C.tap('wand', 'zwart', mx, top, 0, 0.17));
+scene.traverse((m) => { if (m.isMesh && m.material && m.material.color && m.material.metalness > 0.3 && m.material.color.getHex() === 0x1b1b1c) m.material = zwart; });
+C.ledStrip(scene, mx, top - bladT - kastH - 0.004, 0.3, 1.1, C.KELVIN.warm, Number(P.get('led') || 4));
+// spiegel met dun zwart kader (aluminium)
+{
+  const sw = 1.1, sh = 0.75, sy = 1.62;
+  const sp = new THREE.Mesh(new THREE.PlaneGeometry(sw - 0.012, sh - 0.012), new THREE.MeshPhysicalMaterial({ color: '#e9ecea', metalness: 1, roughness: 0.0 }));
+  sp.position.set(mx, sy, 0.022); scene.add(sp);
+  scene.add(C.box(sw, sh, 0.02, C.matteMaterial('#151515', 0.6), mx, sy, 0.01));
+  for (const [w, h, x, y] of [[sw, 0.008, 0, sh / 2 - 0.004], [sw, 0.008, 0, -sh / 2 + 0.004], [0.008, sh, sw / 2 - 0.004, 0], [0.008, sh, -sw / 2 + 0.004, 0]])
+    scene.add(C.box(w, h, 0.026, zwart, mx + x, sy + y, 0.013));
+}
+const doek = (hex) => C.terryMaterial(hex);
+scene.add(C.towelPile([doek('#e9e4db'), doek('#e9e4db'), doek('#a39886')], mx - 0.42, top, 0.2, 0.28, 0.21, 0.042, 0.05));
+scene.add(C.soapPump(mx + 0.4, top, 0.14, { h: 0.17, r: 0.03, mat: C.matteMaterial('#262626', 0.45), pump: zwart, rotY: -0.5 }));
+scene.add(C.toothCup(mx + 0.47, top, 0.26, { mat: C.matteMaterial('#2a2a2a', 0.6) }));
 
-// hangtoilet onder het raam (linkerwand)
-const wc = C.toilet(); wc.rotation.y = Math.PI / 2; wc.position.set(0, 0, 1.9); scene.add(wc);
-const plate = C.flushPlate('zwart', 0, 1.05, 0); plate.rotation.y = Math.PI / 2; plate.position.set(0, 0, 1.9); scene.add(plate);
-// handdoekradiator aan de rechterwand
-const rail = C.towelRail('zwart', 0, 0.55, 0.5, 1.2, 8); rail.rotation.y = -Math.PI / 2; rail.position.set(room.w, 0, 2.6); scene.add(rail);
-const hd = C.towel(C.fabricMaterial('#d9d2c6'), 0.42, 0.55, 0, 1.43, 0.06); hd.rotation.y = -Math.PI / 2; hd.position.set(room.w, 0, 2.6); scene.add(hd);
-scene.add(C.plant(2.92, 0.32, { potMat: C.matteMaterial('#2f2f30', 0.7), h: 0.7, seed: 4 }));
+// hangtoilet tegen de linkerwand, onder het raam; bedieningsplaat en rolhouder
+{
+  const wc = C.toiletPT(C.CERAMIC(), { metal: 'zwart' }); wc.rotation.y = Math.PI / 2; wc.position.set(0, 0, 1.88); scene.add(wc);
+  const plate = C.flushPlate('zwart', 0, 1.05, 0); plate.rotation.y = Math.PI / 2; plate.position.set(0, 0, 1.88); scene.add(plate);
+  plate.traverse((m) => { if (m.isMesh) m.material = zwart; });
+  const rh = C.rollHolder('zwart', 0, 0.72); rh.rotation.y = Math.PI / 2; rh.position.set(0, 0, 2.38); scene.add(rh);
+  rh.traverse((m) => { if (m.isMesh && m.material.metalness > 0.3) m.material = zwart; });
+}
+// handdoekradiator aan de rechterwand met een handdoek erover
+{
+  const rail = C.towelRail('zwart', 0, 0.45, 0.5, 1.2, 9); rail.rotation.y = -Math.PI / 2; rail.position.set(room.w, 0, 2.55); scene.add(rail);
+  rail.traverse((m) => { if (m.isMesh) m.material = zwart; });
+  const hd = C.drapedTowel(doek('#d8d0c3'), 0.44, 0.62, 0.5, { seed: 4 });
+  hd.position.set(room.w - 0.06, 0.45 + 0.06 + 7 * (1.2 - 0.12) / 8, 2.55); hd.rotation.y = Math.PI / 2; scene.add(hd);
+}
+scene.add(C.sansevieria(2.9, 0.3, { potMat: C.matteMaterial('#2f2f30', 0.75), h: 0.72, seed: 4, potH: 0.32, potR: 0.13 }));
+scene.add(C.bathMat(doek('#d9d3c9'), mx, 0.8, 0.7, 0.45, 0.03));
+C.ventValve(scene, 1.6, 1.2, room.h);
 
-// licht
-const warm = C.KELVIN.warm;
-C.spot(scene, 0.52, 0.35, room.h, warm, 6, { shadow: true, angle: 0.85 });
-C.spot(scene, mx - 0.35, 0.3, room.h, warm, 5, { shadow: true, angle: 0.85 });
-C.spot(scene, mx + 0.35, 0.3, room.h, warm, 5, { shadow: true, angle: 0.85 });
-C.spot(scene, 1.6, 1.9, room.h, warm, 4, {});
-scene.add(new THREE.HemisphereLight('#f4f1ec', '#6b665f', 0.2));
+// licht: warm wit (2700 K) in plafondspots, gedimd naast het daglicht
+const warm = C.KELVIN.warm, si = Number(P.get('spot') || 7);
+C.spot(scene, 0.52, 0.4, room.h, warm, si, { angle: 0.75 });
+C.spot(scene, mx - 0.35, 0.33, room.h, warm, si, { angle: 0.75 });
+C.spot(scene, mx + 0.35, 0.33, room.h, warm, si, { angle: 0.75 });
+C.spot(scene, 1.6, 2.2, room.h, warm, si * 0.8, { angle: 0.75 });
 
-C.archCamera(camera, [2.8, 1.35, 3.45], [0.95, 0, 0.25], -0.035);
-await C.finish(renderer, scene, camera, 'bs-moderne-badkamer', { aoRadius: 0.4, aoIntensity: 1.2, envScale: 0.6 });
+C.archCamera(camera, [2.72, 1.32, 3.38], [0.95, 0, 0.3], -0.03);
+await C.finish(renderer, scene, camera, 'bs-moderne-badkamer', { samples: 400, exposure: 1.4 });
 </script>
 </body>
 </html>

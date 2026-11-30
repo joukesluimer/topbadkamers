@@ -8,15 +8,16 @@
 <body>
 <script type="module">
 import * as C from './bd-common.js';
+import * as PR from './pt-props.js';
 const { THREE, MAT } = C;
 C.pageStyle();
 
 // Inloopdouche: glazen wand, douchegoot langs de wand en een regendouche,
-// met marmerlook-tegels op de wand en een antraciet vloer.
+// met lichte betonlook-tegels op de wand en een antraciet vloer.
 const { renderer, scene, camera } = C.setup({ exposure: 0.78 });
 const W = 2.7, D = 2.6, H = 2.6;
 
-const marble = C.tileMaterial({ tile: [0.6, 1.2], grout: 0.002, color: '#f1efea', groutColor: '#dcd8d0', surface: 'marble', nx: 3, ny: 2, ppm: 700, seed: 51, varL: 0.01, tilt: 0.003, rough: 0.18 });
+const marble = C.tileMaterial({ tile: [0.6, 1.2], grout: 0.002, color: '#e8e3da', groutColor: '#d2cdc3', surface: 'concrete', cloud: 0.07, nx: 3, ny: 2, ppm: 700, seed: 51, varL: 0.02, tilt: 0.003, rough: 0.45 });
 const floor = C.tileMaterial({ tile: [0.6, 0.6], grout: 0.0025, color: '#5d5b58', groutColor: '#4d4b48', surface: 'concrete', nx: 3, ny: 3, ppm: 700, seed: 52, varL: 0.025, tilt: 0.002 });
 const plaster = C.plasterMaterial('#f2f0ec');
 
@@ -46,7 +47,7 @@ const drain = C.linearDrain(sx - 0.18);
 drain.position.set(sx / 2, 0, 0.08);
 scene.add(drain);
 // nis met flesjes: verdiepte strook in de linkerwand (donkere achterkant + planchet)
-const nicheBack = C.tileMaterial({ tile: [0.6, 1.2], grout: 0.002, color: '#e9e6e0', groutColor: '#dcd8d0', surface: 'marble', nx: 3, ny: 2, ppm: 600, seed: 53, varL: 0.01, tilt: 0.002, rough: 0.2 });
+const nicheBack = C.tileMaterial({ tile: [0.6, 1.2], grout: 0.002, color: '#ddd8cf', groutColor: '#d2cdc3', surface: 'concrete', cloud: 0.07, nx: 3, ny: 2, ppm: 600, seed: 53, varL: 0.02, tilt: 0.002, rough: 0.45 });
 scene.add(C.box(0.005, 0.3, 0.6, nicheBack, 0.0025, 1.25, 0.6, { cast: false }));
 scene.add(C.rbox(0.09, 0.012, 0.6, 0.002, chrome, 0.045, 1.1, 0.6));
 scene.add(C.rbox(0.09, 0.012, 0.6, 0.002, chrome, 0.045, 1.4, 0.6));
@@ -70,13 +71,17 @@ rad.position.set(2.1, 0, 0);
 scene.add(rad);
 scene.add(C.towel('#d9cbb5', 2.1, 0.3 + 0.06 + (13 / 14) * 1.08, 0.06, 0.42, 0.6));
 
+// aankleding: badmat voor de douche, fles op de vloer
+PR.bathMat(scene, 1.85, 0.95, 0.62, 0.42, '#e8e2d6', 0.05);
+PR.bottle(scene, 1.2, 0, 0.16, { hex: '#2f3a38', h: 0.2, r: 0.03, pump: true, capHex: '#d8d8d8' });
+
 C.downlight(scene, 0.62, 0.85, H, { intensity: 2.4 });
 C.downlight(scene, 1.9, 1.6, H, { intensity: 1.8 });
 C.ventValve(scene, 1.9, 0.6, H);
 C.autoLights(scene, R, { window: 15, bounce: 6, colors: { floor: '#77746f' } });
 
 C.archCamera(camera, [2.15, 1.45, 2.55], [0.95, 0, 0], -0.06, 60);
-await C.finish(renderer, scene, camera, 'bd-inloopdouche-plaatsen', { envPos: [1.4, 1.4, 1.3], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
+await C.finish(renderer, scene, camera, 'bd-inloopdouche-plaatsen', { pt: { window: 1, down: 5 }, envPos: [1.4, 1.4, 1.3], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
 </script>
 </body>
 </html>

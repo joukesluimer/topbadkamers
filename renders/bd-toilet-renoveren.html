@@ -8,6 +8,7 @@
 <body>
 <script type="module">
 import * as C from './bd-common.js';
+import * as PR from './pt-props.js';
 const { THREE, MAT } = C;
 C.pageStyle();
 
@@ -72,6 +73,11 @@ scene.add(C.cyl(0.006, 0.12, black, W - 0.06, 0.72, 0.42, { axis: 'z' }));
 scene.add(C.cyl(0.006, 0.05, black, W - 0.025, 0.72, 0.36, { axis: 'x' }));
 scene.add(C.cyl(0.055, 0.1, roll, W - 0.07, 0.68, 0.43, { axis: 'z' }));
 
+// aankleding: zeeppompje op het fonteintje, handdoekje aan een haakje
+PR.bottle(scene, 0.06, 0.86 + 0.005, 1.27, { hex: '#e9e2d6', h: 0.14, r: 0.026, capHex: '#1a1a1a' });
+scene.add(C.towel('#d8cdbb', 0.035, 1.05, 0.72, 0.26, 0.3, 'z'));
+scene.add(C.cyl(0.006, 0.04, black, 0.02, 1.07, 0.72, { axis: 'x' }));
+
 // plafond: spot en ventiel
 C.downlight(scene, W / 2, 0.75, H, { intensity: 2.6 });
 C.downlight(scene, W / 2, 1.4, H, { intensity: 1.4 });
@@ -79,7 +85,7 @@ C.ventValve(scene, W / 2, 1.1, H);
 C.autoLights(scene, R, { bounce: 6, count: 3, colors: { left: '#cfd6cf', right: '#cfd6cf', back: '#b9c6bc', front: '#b9c6bc' } });
 
 C.archCamera(camera, [0.6, 1.32, D - 0.04], [0.4, 0, 0], -0.2, 62);
-await C.finish(renderer, scene, camera, 'bd-toilet-renoveren', { envPos: [0.5, 1.4, 0.9], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
+await C.finish(renderer, scene, camera, 'bd-toilet-renoveren', { pt: { down: 5 }, envPos: [0.5, 1.4, 0.9], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
 </script>
 </body>
 </html>

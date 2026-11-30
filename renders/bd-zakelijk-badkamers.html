@@ -8,6 +8,7 @@
 <body>
 <script type="module">
 import * as C from './bd-common.js';
+import * as PR from './pt-props.js';
 const { THREE, MAT } = C;
 C.pageStyle();
 
@@ -56,8 +57,15 @@ const mir = C.mirror({ w: vw, h: 0.8, shape: 'rect', r: 0.01, led: true });
 mir.position.set(vc, topY + 0.68, 0.006);
 scene.add(mir);
 // opgevouwen handdoeken op het blad
-const towelMat = new THREE.MeshStandardMaterial({ color: '#f4f2ed', roughness: 1 });
-for (let i = 0; i < 3; i++) scene.add(C.rbox(0.28, 0.055, 0.2, 0.024, towelMat, vc + vw / 2 - 0.2, topY + 0.028 + i * 0.056, 0.15));
+PR.towelStack(scene, vc + vw / 2 - 0.2, topY, 0.15, { n: 3, w: 0.28, d: 0.2, t: 0.05, colors: ['#f4f2ed'] });
+// led-strip achter de spiegel (geeft de gloed op de wand in de path tracer)
+{
+  const ledMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffd9a8', emissiveIntensity: 24 });
+  const my = topY + 0.68, inset = 0.05, lw = vw - 2 * inset, lh = 0.8 - 2 * inset;
+  for (const [w, h, x, y] of [[lw, 0.008, vc, my + lh / 2], [lw, 0.008, vc, my - lh / 2], [0.008, lh, vc - lw / 2, my], [0.008, lh, vc + lw / 2, my]]) {
+    scene.add(C.box(w, h, 0.003, ledMat, x, y, 0.0095, { worldUV: false, cast: false }));
+  }
+}
 scene.add(C.cyl(0.03, 0.14, MAT.ceramic('#f4f4f2'), vc - vw / 2 + 0.12, topY + 0.07, 0.12));
 scene.add(C.cyl(0.006, 0.035, chrome, vc - vw / 2 + 0.12, topY + 0.155, 0.12));
 
@@ -85,7 +93,7 @@ C.ventValve(scene, 2.4, 1.6, H);
 C.autoLights(scene, R, { bounce: 9, count: 3, colors: { floor: '#8a8884', back: '#d8d7d3' } });
 
 C.archCamera(camera, [1.55, 1.38, D - 0.06], [1.55, 0, 0], -0.13, 62);
-await C.finish(renderer, scene, camera, 'bd-zakelijk-badkamers', { envPos: [1.5, 1.4, 1.2], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.05 });
+await C.finish(renderer, scene, camera, 'bd-zakelijk-badkamers', { pt: { down: 5 }, envPos: [1.5, 1.4, 1.2], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.05 });
 </script>
 </body>
 </html>

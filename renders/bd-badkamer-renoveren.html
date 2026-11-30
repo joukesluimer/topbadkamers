@@ -8,6 +8,7 @@
 <body>
 <script type="module">
 import * as C from './bd-common.js';
+import * as PR from './pt-props.js';
 const { THREE, MAT } = C;
 C.pageStyle();
 
@@ -102,6 +103,13 @@ for (let i = 0; i < 22; i++) {
   scene.add(lf);
 }
 
+// aankleding: deur (in de spiegels), badmat, handdoeken, mand, flessen in de douche
+PR.door(scene, 'front', 1.25, R, { hex: '#efe9e1', handle: '#b8955a' });
+PR.bathMat(scene, 1.27, 1.85, 0.7, 0.45, '#e6dccd', Math.PI / 2 + 0.04);
+PR.basket(scene, 2.36, 0.24, { r: 0.15, h: 0.38, hex: '#a98a64' });
+PR.bottle(scene, W - 0.12, 0, 0.16, { hex: '#efe9df', h: 0.2, r: 0.03, pump: false, capHex: '#b8955a' });
+PR.bottle(scene, W - 0.2, 0, 0.12, { hex: '#5b4a3c', h: 0.17, r: 0.028, pump: true, capHex: '#b8955a' });
+
 // plafond
 C.downlight(scene, 1.35, 0.65, H, { intensity: 2.2 });
 C.downlight(scene, (sx + W) / 2, 0.85, H, { intensity: 2.2 });
@@ -112,7 +120,7 @@ C.ventValve(scene, 2.9, 1.9, H);
 C.autoLights(scene, R, { window: 14, bounce: 7, avoid: [[-0.2, -1, 0.6, 1.3, 0.9, 3.0]], colors: { floor: '#efe7dc', left: '#e6d5c4', right: '#e6d5c4', back: '#e6d5c4', front: '#e6d5c4' } });
 
 C.archCamera(camera, [3.35, 1.42, 3.2], [1.15, 0, 0.55], -0.05, 64);
-await C.finish(renderer, scene, camera, 'bd-badkamer-renoveren', { envPos: [1.9, 1.4, 1.8], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
+await C.finish(renderer, scene, camera, 'bd-badkamer-renoveren', { pt: { window: 1, down: 5 }, envPos: [1.9, 1.4, 1.8], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
 </script>
 </body>
 </html>

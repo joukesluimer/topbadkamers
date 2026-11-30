@@ -3,7 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>Render · voor en na · toiletruimte</title>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/src/index.js",
+  "three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/src/index.js"
+}}</script>
 </head>
 <body>
 <script type="module">
@@ -31,6 +37,7 @@ if (V === 'voor') {
   const behang = new THREE.MeshStandardMaterial({ map: bt, roughness: 0.9, envMapIntensity: 0.4 });
   const plafond = C.plasterMaterial('#efe8d6', { cloud: 0.03 });
   C.floorCeil(scene, room, vloer, plafond);
+  C.frontWall(scene, room, C.plasterMaterial('#ede8dc', { cloud: 0.02 }));
   C.wall(scene, room, 'back', bruin, behang, 1.5, []);
   C.wall(scene, room, 'left', bruin, behang, 1.5, []);
   C.wall(scene, room, 'right', bruin, behang, 1.5, []);
@@ -56,13 +63,13 @@ if (V === 'voor') {
   scene.add(C.bottle(C.matteMaterial('#7fb07a', 0.3), 0.22, 0.81, 0.1, 0.17, 0.03));
   scene.add(C.rbox(0.5, 0.012, 0.35, 0.02, C.fabricMaterial('#b77b4a'), 0.5, 0.006, 0.82));
   C.bolLamp(scene, 0.5, 0.9, room.h, '#ffd8a0', 2.0);
-  scene.add(new THREE.HemisphereLight('#f4ecd8', '#5e4a38', 0.35));
 } else {
   const groen = C.tileMaterial({ pattern: 'grid', tw: 0.075, th: 0.3, joint: 0.002, base: '#3f5d4c', varL: 0.04, grout: '#aab3a8', gloss: 0.08, seed: 531, periodX: 0.6, periodY: 1.2, bevel: 2, clearcoat: 1, normalScale: 0.8, wobble: 0.15 });
   const verf = C.plasterMaterial('#efebe4', { cloud: 0.02 });
   const vloer = C.tileMaterial({ pattern: 'grid', tw: 0.6, th: 0.6, joint: 0.002, base: '#d9d2c6', varL: 0.01, grout: '#c7c0b3', gloss: 0.3, seed: 533, surface: C.SURF.terrazzo(['#8b8070', '#b9ab95', '#6f6a63', '#f2eee7']), periodX: 1.2, periodY: 1.2, normalScale: 0.4 });
   const plafond = C.plasterMaterial('#f4f3f0', { cloud: 0.015 });
   C.floorCeil(scene, room, vloer, plafond);
+  C.frontWall(scene, room, C.plasterMaterial('#ede8dc', { cloud: 0.02 }));
   C.wall(scene, room, 'back', groen, groen, room.h, []);
   C.wall(scene, room, 'left', verf, verf, room.h, []);
   C.wall(scene, room, 'right', verf, verf, room.h, []);
@@ -82,11 +89,11 @@ if (V === 'voor') {
   C.sconce(scene, 'zwart', 0.0, 1.95, fz, '#ffd2a0', 0.6, Math.PI / 2);
   C.spot(scene, 0.5, 0.35, room.h, C.KELVIN.neutraal, 4, { shadow: true, angle: 0.8 });
   C.spot(scene, 0.5, 1.1, room.h, C.KELVIN.neutraal, 3, { shadow: true, angle: 0.9 });
-  scene.add(new THREE.HemisphereLight('#f2f4f6', '#6a6a68', 0.3));
 }
 
-C.archCamera(camera, [0.5, 1.25, 2.08], [0.5, 0, 0], -0.22);
-await C.finish(renderer, scene, camera, `b5-toiletruimte-${V}`, { aoRadius: 0.25, aoIntensity: 1.1, envScale: 0.6 });
+if (C.RASTER) C.archCamera(camera, [0.5, 1.25, 2.08], [0.5, 0, 0], -0.22);
+else C.photoCamera(camera, [0.5, 1.28, room.d - 0.05], [0.5, 0, 0], 78, -0.16);
+await C.finish(renderer, scene, camera, `b5-toiletruimte-${V}`, { aoRadius: 0.25, aoIntensity: 1.1, envScale: 0.6, samples: 200, exposure: V === 'na' ? 1.1 : 0.95 });
 </script>
 </body>
 </html>

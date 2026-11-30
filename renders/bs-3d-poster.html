@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Render · poster 3D-badkamer (path tracing)</title>
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/src/index.js",
+  "three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/src/index.js"
+}}</script>
+</head>
+<body>
+<script>
+const _log = (m) => fetch('/log', { method: 'POST', body: String(m) }).catch(() => {});
+addEventListener('error', (e) => _log('FOUT ' + e.message + ' ' + (e.filename || '') + ':' + (e.lineno || '')));
+addEventListener('unhandledrejection', (e) => _log('FOUT ' + (e.reason && (e.reason.stack || e.reason))));
+for (const k of ['error', 'warn']) { const f = console[k]; console[k] = (...a) => { _log(k.toUpperCase() + ' ' + a.join(' ').slice(0, 600)); f.apply(console, a); }; }
+</script>
+<script type="module">
+// Poster voor /tools/badkamer-3d/ (fotos/renders/badkamer-3d-{800,1600}.webp, 4:3), path traced met bs-pt-common.js.
+// Zelfde kamer, indeling, beginkeuzes en beginstand van de camera als de 3D-planner (badkamer_3d.py / badkamer_3d_js.py):
+// kamer 2,6 x 2,4 x 2,5 m, groene zellige 10 x 10 op de wanden, betonlook 60 x 60 op de vloer, mat zwarte kranen,
+// eiken meubel, inloopdouche. Poppenhuis: rechter- en voorwand weg. Coördinaten: planner + (1,3; 0; 1,2).
+import * as C from './bs-pt-common.js';
+const { THREE } = C;
+C.pageStyle();
+const P = new URLSearchParams(location.search);
+const W = Number(P.get('w') || 1600);
+const Wk = 2.6, Dk = 2.4, Hk = 2.5;
+const { renderer, scene, camera } = C.setup({ fov: 40, w: W, h: Math.round(W * 0.75), fStop: 11, focus: 4.9 });
+document.querySelector('style').textContent = document.querySelector('style').textContent.replace('aspect-ratio:3/2', 'aspect-ratio:4/3');
+
+const zellige = C.tileMaterial({ pattern: 'grid', tw: 0.1, th: 0.1, joint: 0.0025, base: '#5b8a75', varL: 0.07, varS: 0.06, varH: 0.012, grout: '#e6e3dc',
+  gloss: 0.06, seed: 31, wobble: 0.45, bevel: 2.5, surface: C.SURF.zellige, periodX: 1.2, periodY: 1.2, clearcoat: 0.9, normalScale: 0.9, ppm: 1200 });
+const beton = C.tileMaterial({ pattern: 'grid', tw: 0.6, th: 0.6, joint: 0.0025, base: '#8e8c87', varL: 0.03, grout: '#7d7b77', gloss: 0.55, seed: 33,
+  surface: C.SURF.beton, periodX: 1.8, periodY: 1.8, speck: 0.05, normalScale: 0.6, lippage: 0.1, smudge: 0.4 });
+const stuc = C.matteMaterial('#f3f1ec', 0.92);
+const eiken = C.woodMaterial({ base: '#c49a6c', seed: 41, size: 0.8, contrast: 0.15, roughness: 0.55 });
+const zwart = new THREE.MeshPhysicalMaterial({ color: '#1d1d1e', metalness: 0.55, roughness: 0.45 });
+const keramiek = C.CERAMIC();
+
+// vloer, wanden (tegels aan de binnenkant, witte kopse kanten), sokkel
+scene.add(C.boxMM(0, -0.002, 0, Wk, 0, Dk, beton));
+scene.add(C.boxMM(-0.12, -0.12, -0.12, Wk + 0.12, -0.002, Dk + 0.0, stuc));
+scene.add(C.boxMM(-0.12, 0, -0.12, Wk + 0.0, Hk, -0.006, stuc));           // achterwand (casco)
+scene.add(C.boxMM(0, 0, -0.006, Wk, Hk, 0, zellige));                       // tegels achter
+scene.add(C.boxMM(-0.12, 0, -0.006, -0.006, Hk, Dk, stuc));                 // linkerwand (casco)
+scene.add(C.boxMM(-0.006, 0, 0, 0, Hk, Dk, zellige));                       // tegels links
+// studiovloer
+scene.add(C.boxMM(-12, -0.14, -12, 12, -0.12, 12, C.matteMaterial('#ece9e3', 0.9)));
+
+// meubel (planner mx = 0,2), wandkraan, ronde spiegel met ledrand
+const mx = 1.5, mb = 0.8, md = 0.46;
+scene.add(C.rbox(mb - 0.01, 0.44, md - 0.03, 0.004, eiken, mx, 0.6, (md - 0.03) / 2));
+scene.add(C.rbox(mb - 0.008, 0.2, 0.02, 0.003, eiken, mx, 0.712, md - 0.02));
+scene.add(C.rbox(mb - 0.008, 0.2, 0.02, 0.003, eiken, mx, 0.49, md - 0.02));
+scene.add(C.rbox(mb + 0.02, 0.04, md + 0.01, 0.005, keramiek, mx, 0.84, (md + 0.01) / 2));
+{ // rechthoekige opzetkom (afgeronde bak, loft)
+  const rr = (w, d, r, n = 8) => { const pts = []; for (const [cx, cz, a0] of [[w / 2 - r, d / 2 - r, 0], [-w / 2 + r, d / 2 - r, Math.PI / 2], [-w / 2 + r, -d / 2 + r, Math.PI], [w / 2 - r, -d / 2 + r, Math.PI * 1.5]])
+    for (let k = 0; k <= n; k++) { const a = a0 + k / n * Math.PI / 2; pts.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); } return pts; };
+  const y0 = 0.86, bz = 0.26, secs = [];
+  const add = (y, w, d, r) => secs.push({ y, pts: rr(w, d, r).map(([x, z]) => [x + mx, z + bz]) });
+  add(y0, 0.47, 0.33, 0.045); add(y0 + 0.004, 0.495, 0.355, 0.05); add(y0 + 0.11, 0.5, 0.36, 0.05); add(y0 + 0.12, 0.496, 0.356, 0.049);
+  add(y0 + 0.122, 0.486, 0.346, 0.045); add(y0 + 0.118, 0.476, 0.336, 0.04); add(y0 + 0.03, 0.46, 0.32, 0.038); add(y0 + 0.016, 0.43, 0.29, 0.03);
+  const g = new THREE.Mesh(C.loftGeometry(secs, true, true), keramiek); g.castShadow = g.receiveShadow = true; scene.add(g);
+  scene.add(C.cyl(0.018, 0.018, 0.003, zwart, mx, y0 + 0.018, bz, 24));
+}
+{
+  const t = new THREE.Group();
+  const k = (r, l, x, y, z) => { const m = C.cyl(r, r, l, zwart, x, y, z, 24); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); t.add(m); };
+  k(0.03, 0.012, mx, 1.12, 0.006); k(0.012, 0.22, mx, 1.12, 0.11); k(0.022, 0.012, mx + 0.13, 1.12, 0.006); k(0.007, 0.07, mx + 0.13, 1.12, 0.04);
+  scene.add(t);
+  const sp = new THREE.Mesh(new THREE.CircleGeometry(0.305, 96), new THREE.MeshPhysicalMaterial({ color: '#e9ecea', metalness: 1, roughness: 0 }));
+  sp.position.set(mx, 1.62, 0.03); scene.add(sp);
+  const back = C.cyl(0.3, 0.3, 0.02, stuc, mx, 1.62, 0.015, 64); back.rotation.x = Math.PI / 2; scene.add(back);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.311, 0.007, 12, 128), C.emissiveMaterial('#fff1d6', 2.0)); ring.position.set(mx, 1.62, 0.029); scene.add(ring);
+}
+scene.add(C.bathMat(C.terryMaterial('#cfc3ae'), mx, md + 0.36, 0.75, 0.48));
+scene.add(C.towelPile([C.terryMaterial('#e1d4bf'), C.terryMaterial('#e1d4bf')], mx - 0.28, 0.86, 0.2, 0.2, 0.17, 0.04, 0.05));
+scene.add(C.soapPump(mx + 0.3, 0.86, 0.12, { h: 0.15, r: 0.028, mat: C.matteMaterial('#2a2a2a', 0.45), pump: zwart }));
+
+// hangtoilet (planner tx = 0,92) met bedieningsplaat
+{
+  const wc = C.toiletPT(keramiek, { metal: 'zwart', L: 0.52 }); wc.position.set(2.22, 0, 0); scene.add(wc);
+  scene.add(C.rbox(0.25, 0.16, 0.012, 0.004, zwart, 2.22, 1.05, 0.006));
+  scene.add(C.rbox(0.105, 0.13, 0.006, 0.003, keramiek, 2.162, 1.05, 0.014));
+  scene.add(C.rbox(0.105, 0.13, 0.006, 0.003, keramiek, 2.278, 1.05, 0.014));
+}
+// inloopdouche (planner gx = -0,35): helder glas, zwart profiel, stang naar de linkerwand, goot langs de linkerwand
+{
+  const gx = 0.95, gl = 0.9, gh = 2.0;
+  const glas = new THREE.Mesh(new THREE.BoxGeometry(0.008, gh, gl), C.glassMaterial()); glas.position.set(gx, gh / 2 + 0.01, gl / 2); scene.add(glas);
+  scene.add(C.box(0.02, gh, 0.025, zwart, gx, gh / 2 + 0.01, 0.012));
+  scene.add(C.box(0.014, 0.03, gl, zwart, gx, gh - 0.015, gl / 2));
+  const st = C.cyl(0.01, 0.01, gx, zwart, gx / 2, gh - 0.1, gl - 0.02, 16); st.rotation.z = Math.PI / 2; scene.add(st);
+  scene.add(C.box(0.06, 0.004, 1.25, zwart, 0.08, 0.002, 0.7));
+  const dz = 0.65;
+  scene.add(C.cyl(0.014, 0.014, 1.15, zwart, 0.04, 1.6, dz, 20));
+  const arm = C.cyl(0.012, 0.012, 0.36, zwart, 0.22, 2.17, dz, 20); arm.rotation.z = Math.PI / 2; scene.add(arm);
+  scene.add(C.cyl(0.15, 0.15, 0.012, zwart, 0.38, 2.155, dz, 64));
+  const th = C.rbox(0.07, 0.07, 0.36, 0.025, zwart, 0.06, 1.03, dz); scene.add(th);
+  for (const o of [-0.18, 0.18]) { const kn = C.cyl(0.034, 0.034, 0.04, zwart, 0.06, 1.03, dz + o, 32); kn.rotation.z = Math.PI / 2; scene.add(kn); }
+}
+// handdoekradiator aan de linkerwand (wereld-z 0,85 -> 2,05) met handdoek
+{
+  const rz = 2.05;
+  for (const o of [-0.23, 0.23]) scene.add(C.cyl(0.014, 0.014, 1.2, zwart, 0.06, 0.9, rz + o, 20));
+  for (let i = 0; i < 11; i++) { const b = C.cyl(0.009, 0.009, 0.46, zwart, 0.06, 0.36 + i * 0.11, rz, 16); b.rotation.x = Math.PI / 2; scene.add(b); }
+  const hd = C.drapedTowel(C.terryMaterial('#e1d4bf'), 0.4, 0.55, 0.18, { seed: 3, barR: 0.022 });
+  hd.rotation.y = Math.PI / 2; hd.position.set(0.06, 0.36 + 9 * 0.11, rz); scene.add(hd);
+}
+// plant rechtsvoor
+scene.add(C.sansevieria(2.35, 2.1, { potMat: C.matteMaterial('#f1ede6', 0.6), h: 0.62, seed: 3, potH: 0.32, potR: 0.13 }));
+
+// licht: studiokoepel + zachte 'zon' van rechtsvoor (zoals in de planner)
+C.studioEnv(scene, { intensity: Number(P.get('env') || 1.3), softbox: 3.0, horizon: '#f6f4f0', bottom: '#e8e4dc' });
+const zon = new THREE.DirectionalLight('#fff4e6', Number(P.get('zon') || 1.6));
+zon.position.set(2.8 + 1.3, 5.2, 3.6 + 1.2); zon.target.position.set(1.1, 0.6, 0.6); scene.add(zon, zon.target);
+
+// beginstand van de planner: DOEL (0; 0,82; -0,05), theta 0,5, phi 1,1, r 5,75
+{
+  const D = new THREE.Vector3(1.3, 0.82, 1.15), th = 0.5, ph = 1.1, r = 5.75;
+  camera.position.set(D.x + r * Math.sin(ph) * Math.sin(th), D.y + r * Math.cos(ph), D.z + r * Math.sin(ph) * Math.cos(th));
+  camera.lookAt(D); camera.updateProjectionMatrix();
+}
+await C.finish(renderer, scene, camera, 'badkamer-3d', { samples: 300, exposure: Number(P.get('exp') || 1.5), vignette: 0.15, distort: 0, ca: 0.001,
+  sizes: [[1600, 1200, 200], [800, 600, 70]] });
+</script>
+</body>
+</html>

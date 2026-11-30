@@ -8,6 +8,7 @@
 <body>
 <script type="module">
 import * as C from './bd-common.js';
+import * as PR from './pt-props.js';
 const { THREE, MAT } = C;
 C.pageStyle();
 
@@ -108,6 +109,13 @@ for (let i = 0; i < 14; i++) {
   scene.add(lf);
 }
 
+// aankleding: deur (zichtbaar in de spiegel), badmat, handdoeken, mand, fles
+PR.door(scene, 'front', 1.95, R);
+PR.bathMat(scene, 1.3, 0.82, 0.72, 0.46, '#e2dcd0', 0.03);
+PR.towelStack(scene, 0.86, topY, 0.24, { n: 2, w: 0.26, d: 0.2, t: 0.04, colors: ['#d9d2c4', '#f0ebe2'], rot: 0.08 });
+PR.basket(scene, 0.24, 0.72, { r: 0.16, h: 0.4, hex: '#b89c78' });
+PR.bottle(scene, 1.78, topY, 0.2, { hex: '#d8cfc0', h: 0.16, r: 0.028 });
+
 // plafond: spots en ventiel
 C.downlight(scene, 1.25, 0.55, H, { intensity: 2.5 });
 C.downlight(scene, (sx + W) / 2, 0.85, H, { intensity: 2.5 });
@@ -129,7 +137,7 @@ C.bounceLight(scene, {
 });
 
 C.archCamera(camera, [0.42, 1.42, 3.12], [2.55, 0, 0], -0.05, 62);
-await C.finish(renderer, scene, camera, 'bd-home', { envPos: [1.6, 1.4, 1.8], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
+await C.finish(renderer, scene, camera, 'bd-home', { pt: { window: 1, down: 5 }, envPos: [1.6, 1.4, 1.8], frames: 64, envBoost: 0.6, envAmbient: 1.0, hemi: 0.03 });
 </script>
 </body>
 </html>
